@@ -53,9 +53,17 @@ One page from which every PathToFluent tool is started and opened, so that no to
 20. `Trailhead.app` is a small Mac app with the PathToFluent icon. Opening it starts Trailhead if it is not running and opens the page (rule 2 covers a second click).
 21. The app is built on the owner's Mac by a script in the repository; the built app is not committed.
 
+**Settings**
+24. A Settings panel on the page shows each page tool's folder and port and Anki's add-ons folder. An empty box means the default, which is shown in grey.
+25. Save writes the settings file with only the values that differ from the defaults, and leaves alone anything in the file that Trailhead does not know. If something is wrong, nothing is written and the panel says what.
+26. A port must be a number from 1024 to 65535, and no two tools, nor a tool and Trailhead, may share one.
+27. A tool's folder or port cannot be changed while that tool is running.
+28. An add-on that is installed but switched off in Anki says so on its card.
+29. If Anki's add-ons folder is not found, both add-on cards say where Trailhead looked.
+
 **Safety**
 22. Trailhead listens on localhost only, and every request that starts or stops something carries a token made at start-up, as Logbook's do.
-23. Trailhead reads no tool's data and no tool's settings. It only starts, stops and links.
+23. Trailhead reads no tool's data and no tool's settings. It only starts, stops and links. (For the add-ons it reads the version and the on/off mark that Anki keeps, and nothing else.)
 
 ## 4. Examples
 
@@ -70,6 +78,9 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | 7 | The `beeline` folder has been moved. | Beeline's card says where it looked; no Open button. Other cards unaffected. |
 | 8 | Two tools running. Quit all, confirm. | Both stop, Trailhead stops, the page says so. |
 | 9 | A tool's script fails at once (say, a syntax error). | Within 15 seconds the card says it failed to start and shows the error text. |
+| 10 | In Settings, Beeline's port is set to Trailblazer's and Save pressed. | "Trailblazer and Beeline cannot both use port 8777." Nothing written. |
+| 11 | Logbook is running. Its port is changed in Settings and Save pressed. | "Logbook is running. Stop it before changing its folder or port." Nothing written. |
+| 12 | A box holding a changed value is emptied and Save pressed. | That value goes back to its default and leaves the settings file. |
 
 ## 5. Not doing
 
@@ -81,7 +92,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 6. Inputs and outputs
 
-- **Reads:** each tool's script, to find its version; Anki's add-ons folder, for the two add-on versions; its own settings file.
+- **Reads:** each tool's script, to find its version; `manifest.json` and `meta.json` of the two add-ons in Anki's add-ons folder; its own settings file.
 - **Writes:** `~/.pathtofluent/trailhead-settings.json`, and only when a setting is changed. Nothing else.
 - **Settings I can change:** the folder each tool lives in (default: the folders beside Trailhead's own), each tool's port (defaults 8777, 8779, 8778), Anki's add-ons folder.
 
@@ -105,6 +116,9 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | The settings file is read from stage 1 (folders and ports), written from stage 2 | Trials need spare ports so the owner's running tools are not touched. `--settings` names another file. |
 | If port 8780 is held by something that is not Trailhead, it says so and exits | The Dock icon must always lead to the same address. |
 | A tool's version is read from its script: `__version__ = "x"` or `APP, VERSION = "name", "x"` | The two spellings the tools use. |
+| Open Anki runs `open -a Anki` | The Mac's own way to start an app or bring it forward. Nothing of Anki's is touched. |
+| The add-on's version comes from `human_version` in its `manifest.json`, else its `meta.json` | Where both add-ons' builds put it. |
+| The add-on cards read the folder afresh at each check | An add-on installed or updated while the page is open shows within seconds. |
 | The page redraws only when something has changed | A redraw every three seconds took buttons from under the pointer. |
 
 ## 9. Open questions
@@ -116,17 +130,18 @@ One page from which every PathToFluent tool is started and opened, so that no to
 ## 10. Build stages
 
 - [x] **Stage 1:** the page, with the three page tools: running or stopped, Open, Stop, Quit all (rules 1 to 13, 17 to 19, 22, 23).
-- [ ] **Stage 2:** the Waypoint and Checkpoint cards and Open Anki (rules 14 to 16); settings file.
+- [x] **Stage 2:** the Waypoint and Checkpoint cards and Open Anki (rules 14 to 16); settings file.
 - [ ] **Stage 3:** `Trailhead.app` and its build script (rules 20, 21); the external-drive question answered.
 - [ ] **Later:** a Scout card.
 
 ## 11. How to check it works
 
-- `python3 tests/test_trailhead.py`: 16 tests, with stand-in tools on spare ports.
+- `python3 tests/test_trailhead.py`: 33 tests, with stand-in tools on spare ports and a made-up add-ons folder.
 - Stage 1, tried on 2026-12-25 with the real Trailblazer, Beeline and Logbook on spare ports: examples 1, 3, 5, 7 and 8 from the page or its requests; rule 19 by ending Trailhead from outside; requests without the token refused.
 - Examples 2, 4 and 9 pass in the tests with stand-in tools, not with the real ones.
 - Not tried: the browser opening by itself (every trial ran with `--no-browser`); the real ports 8777 to 8780; a tool reading the external drive when started from Trailhead; a tool stopped in the middle of a job.
-- Example 6 is stage 2.
+- Stage 2, tried on 2026-12-25 from the page: example 6 against the real add-ons folder, read only (Waypoint 0.8.1 installed, Checkpoint not installed, which is how that folder stands); examples 10 and 11; a port saved to a scratch settings file and a tool then started on it.
+- Not tried: the Open Anki button, in the tests only with a stand-in for the Mac's `open`. Pressing it for real would have opened the owner's own Anki.
 
 ## 12. Instructions for Claude
 
@@ -140,5 +155,6 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 13. Log
 
+- 2026-12-25: stage 2 built, 0.2.0: the add-on cards, Open Anki, the Settings panel. Next: stage 3, the Dock app.
 - 2026-12-25: stage 1 built, 0.1.0. Next: the owner tries it; then stage 2, the Anki cards.
 - 2026-12-25: spec written from the owner's answers and agreed.

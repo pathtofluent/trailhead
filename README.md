@@ -4,15 +4,17 @@ One page from which the other PathToFluent tools are started, so that none of th
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools.
 
-## What it does today (0.1.0)
+## What it does today (0.2.0)
 
 - Shows a card for Trailblazer, Beeline and Logbook, each marked running or stopped, with its version.
 - **Open** starts a tool if it is stopped and brings up its page.
 - **Stop** ends a tool. **Quit all** ends every running tool and Trailhead itself. Both ask first.
 - Notices tools you started yourself, and will stop those too.
 - If a tool fails to start, its card shows what the tool printed.
+- Shows a card for the two Anki add-ons, Waypoint and Checkpoint, with the version installed and an **Open Anki** button.
+- **Settings** on the page, for where each tool lives and which port it uses.
 
-Not yet: cards for the two Anki add-ons, and an icon for the Dock.
+Not yet: an icon for the Dock.
 
 ## Run it
 
@@ -45,11 +47,7 @@ Needs Python 3 on a Mac. Nothing to install. Linux should work but has not been 
 
 ## If your folders are elsewhere
 
-Write `~/.pathtofluent/trailhead-settings.json`, with only the tools that differ:
-
-```json
-{"tools": {"logbook": {"folder": "/path/to/logbook", "port": 8778}}}
-```
+Press **Settings** on the page and give each tool's folder. The same panel changes a tool's port and where Trailhead looks for Anki's add-ons. Your choices are kept in `~/.pathtofluent/trailhead-settings.json`.
 
 ## Tests
 

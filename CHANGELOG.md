@@ -1,15 +1,25 @@
 # Changelog
 
 ## Known gaps
-- No cards yet for Waypoint and Checkpoint, and no Dock icon. Those are stages 2 and 3.
+- No Dock icon yet. That is stage 3.
+- The Open Anki button has not been pressed for real; the tests use a stand-in.
+- Open Anki does not choose a profile, and Trailhead cannot tell whether Anki is open.
 - Trailhead cannot tell whether a tool is in the middle of a job. Stop and Quit all warn of this and then do as they are told.
 - A tool that is running but too busy to answer for a moment may show as Stopped until the next check.
 - If Trailhead is killed outright (`kill -9`, or a crash), the tools it started keep running. Start Trailhead again and it will find them.
 - Whether a tool started from Trailhead can read an external drive is untried. It should when Trailhead itself is started from Terminal.
-- The settings file is read but there is no page for changing it.
 - The page is not built for a phone.
 
-## 0.1.0 - 2026-12-25 (not released)
+## 0.2.0 - 2026-12-25 (not released)
+Added
+- **Cards for Waypoint and Checkpoint.** Each shows the version installed in Anki, or Not installed, or that it is switched off there. **Open Anki** starts Anki or brings it forward.
+- **Settings.** A panel on the page for each tool's folder and port and for Anki's add-ons folder. Empty means the default. Two tools cannot share a port, and a running tool cannot be moved.
+- 33 tests.
+
+Changed
+- The settings file is now written by the page, and holds only what differs from the defaults.
+
+## 0.1.0 - 2026-12-25
 Added
 - **The page.** `python3 trailhead.py` opens it on port 8780, with a card each for Trailblazer, Beeline and Logbook showing version and whether it is running.
 - **Open** starts a stopped tool, waits for it to answer, and opens its page. A tool that does not answer within 15 seconds is stopped and its card shows what it printed.

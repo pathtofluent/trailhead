@@ -4,6 +4,7 @@
 Run:  python3 trailhead.py
 It opens a page in your browser with a card for each tool. Open starts a tool
 if it is stopped and brings up its page; Stop ends it; Quit all ends the lot.
+The two Anki add-ons get a card each, with their version and an Open Anki button.
 
 Standard library only. Listens on this computer only.
 
@@ -19,11 +20,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 APP = "Trailhead"
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 DEFAULT_PORT = 8780
 START_WAIT = 15.0          # seconds a tool is given to answer (rule 8)
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".pathtofluent", "trailhead-settings.json")
 HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_ADDONS_DIR = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Anki2", "addons21")
 
 # The tools that are pages, in the order of their cards (rule 3).
 TOOLS = [
@@ -33,6 +35,14 @@ TOOLS = [
      "blurb": "Condenses an episode to its spoken lines, as audio for listening."},
     {"key": "logbook", "name": "Logbook", "script": "logbook.py", "port": 8778,
      "blurb": "Logs study time against shows, courses and books, with totals and milestones."},
+]
+
+# The tools that live inside Anki (rules 14 to 16).
+ADDONS = [
+    {"key": "waypoint", "name": "Waypoint", "package": "pathtofluent_waypoint",
+     "blurb": "Anki add-on. Sorts new sentence cards so the next one has exactly one unknown word."},
+    {"key": "checkpoint", "name": "Checkpoint", "package": "pathtofluent_checkpoint",
+     "blurb": "Anki add-on. One Complete button for chapter and lesson cards."},
 ]
 
 
@@ -117,6 +127,131 @@ def tail_text(lines, limit=12):
     return "\n".join(kept[-limit:])
 
 
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def addons_dir(settings):
+    """Anki's add-ons folder: the one in settings, or the usual place on a Mac."""
+    v = settings.get("anki_addons")
+    if isinstance(v, str) and v.strip():
+        return os.path.abspath(os.path.expanduser(v.strip()))
+    return DEFAULT_ADDONS_DIR
+
+
+def addon_card(addon, folder):
+    """What an add-on's card shows, read from Anki's add-ons folder (rule 14).
+    States: installed, off (installed but switched off in Anki), absent, nofolder."""
+    c = {"key": addon["key"], "name": addon["name"], "blurb": addon["blurb"], "kind": "addon",
+         "version": "", "detail": ""}
+    if not os.path.isdir(folder):
+        c["state"] = "nofolder"
+        c["detail"] = "Anki's add-ons folder was not found. Trailhead looked for %s" % folder
+        return c
+    home = os.path.join(folder, addon["package"])
+    if not os.path.isdir(home):
+        c["state"] = "absent"
+        return c
+    manifest = _read_json(os.path.join(home, "manifest.json"))
+    meta = _read_json(os.path.join(home, "meta.json"))
+    v = manifest.get("human_version") or meta.get("human_version") or ""
+    c["version"] = v if isinstance(v, str) else str(v)
+    c["state"] = "off" if meta.get("disabled") is True else "installed"
+    return c
+
+
+def open_anki(run=subprocess.run):
+    """Bring Anki to the front, starting it if need be (rule 15). Returns "" or what went wrong."""
+    if sys.platform != "darwin":
+        return "Open Anki works on a Mac only."
+    try:
+        r = run(["open", "-a", "Anki"], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "Anki could not be opened: %s" % e
+    if r.returncode != 0:
+        return "Anki could not be opened. %s" % (r.stderr or "").strip()
+    return ""
+
+
+def settings_view(settings, base_dir, tools=TOOLS):
+    """What the settings panel shows: each value in force, its default, and whether it was changed."""
+    over = settings.get("tools") if isinstance(settings.get("tools"), dict) else {}
+    rows = []
+    for t, d in zip(resolve_tools(settings, base_dir, tools), resolve_tools({}, base_dir, tools)):
+        rows.append({"key": t["key"], "name": t["name"],
+                     "folder": t["folder"] if t["folder"] != d["folder"] else "", "folder_default": d["folder"],
+                     "port": t["port"] if t["port"] != d["port"] else "", "port_default": d["port"]})
+    a = addons_dir(settings)
+    return {"tools": rows, "anki_addons": a if a != DEFAULT_ADDONS_DIR else "",
+            "anki_addons_default": DEFAULT_ADDONS_DIR}
+
+
+def apply_settings(old, new, base_dir, own_port, running=(), tools=TOOLS):
+    """The settings file's new contents, from what the panel sent (rules 24 to 27).
+    `new` is {"tools": {key: {"folder": str, "port": str or int}}, "anki_addons": str};
+    an empty value means the default. Raises ValueError with a message for the owner.
+    Only values that differ from the default are kept; keys Trailhead does not know are left alone."""
+    if not isinstance(new, dict):
+        raise ValueError("Nothing to save.")
+    sent = new.get("tools") if isinstance(new.get("tools"), dict) else {}
+    defaults = {t["key"]: t for t in resolve_tools({}, base_dir, tools)}
+    before = {t["key"]: t for t in resolve_tools(old, base_dir, tools)}
+    kept = {}
+    for t in tools:
+        k, d = t["key"], defaults[t["key"]]
+        row = sent.get(k) if isinstance(sent.get(k), dict) else {}
+        entry = {}
+        folder = str(row.get("folder") or "").strip()
+        if folder:
+            folder = os.path.abspath(os.path.expanduser(folder))
+            if folder != d["folder"]:
+                entry["folder"] = folder
+        port = str(row.get("port") if row.get("port") is not None else "").strip()
+        if port:
+            if not port.isdigit() or not 1024 <= int(port) <= 65535:
+                raise ValueError("%s: the port must be a number from 1024 to 65535." % t["name"])
+            if int(port) != d["port"]:
+                entry["port"] = int(port)
+        if entry:
+            kept[k] = entry
+    out = dict(old)
+    out.pop("tools", None)
+    if kept:
+        out["tools"] = kept
+    after = {t["key"]: t for t in resolve_tools(out, base_dir, tools)}
+    seen = {own_port: "Trailhead"}
+    for t in tools:
+        a = after[t["key"]]
+        if a["port"] in seen:
+            raise ValueError("%s and %s cannot both use port %d." % (seen[a["port"]], t["name"], a["port"]))
+        seen[a["port"]] = t["name"]
+        b = before[t["key"]]
+        if t["key"] in running and (a["folder"], a["port"]) != (b["folder"], b["port"]):
+            raise ValueError("%s is running. Stop it before changing its folder or port." % t["name"])
+    out.pop("anki_addons", None)
+    addons = str(new.get("anki_addons") or "").strip()
+    if addons:
+        addons = os.path.abspath(os.path.expanduser(addons))
+        if addons != DEFAULT_ADDONS_DIR:
+            out["anki_addons"] = addons
+    return out
+
+
+def write_settings(path, settings):
+    """Write the settings file whole, by way of a temporary file beside it."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
 def launch_command(python, tool):
     """The command that starts a tool (rule 6)."""
     return [python, tool["path"], "--no-browser", "--port", str(tool["port"])]
@@ -162,6 +297,14 @@ class Runner:
         self.lock = threading.Lock()
         self.locks = {k: threading.Lock() for k in self.order}
 
+    def retool(self, tools):
+        """Take new folders and ports. The caller has checked that no running tool changed."""
+        with self.lock:
+            self.tools = {t["key"]: t for t in tools}
+
+    def running_keys(self):
+        return [c["key"] for c in self.cards() if c["state"] in ("running", "starting")]
+
     # -- looking
     def _ours(self, key):
         p = self.procs.get(key)
@@ -185,7 +328,7 @@ class Runner:
         if state == "running" and failed:
             with self.lock:
                 self.failed.pop(key, None)
-        c = {"key": key, "name": t["name"], "blurb": t["blurb"], "state": state,
+        c = {"key": key, "name": t["name"], "blurb": t["blurb"], "state": state, "kind": "page",
              "version": script_version(t["path"]) if exists else "",
              "url": "http://127.0.0.1:%d/" % t["port"], "port": t["port"], "detail": ""}
         if state == "running":
@@ -330,6 +473,9 @@ class Runner:
 TOKEN = secrets.token_urlsafe(16)
 RUNNER = None
 OPEN_BROWSER = True
+SETTINGS_PATH = SETTINGS_FILE
+OWN_PORT = DEFAULT_PORT
+BASE_DIR = os.path.dirname(HERE)
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Trailhead</title>
@@ -344,7 +490,7 @@ section{background:var(--card);border:1px solid var(--line);border-radius:14px;p
 section h2{margin:0;font-size:17px;display:flex;align-items:baseline;gap:8px}section h2 small{font-weight:400;font-size:12px;color:var(--mute)}
 .blurb{color:var(--mute);font-size:13px;margin:0;flex:1}
 .state{font-size:13px;display:flex;align-items:center;gap:7px}.dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
-.running .dot{background:var(--acc)}.failed .dot,.blocked .dot,.missing .dot{background:var(--bad)}
+.running .dot{background:var(--acc)}.installed .dot{background:var(--acc)}.failed .dot,.blocked .dot,.missing .dot,.nofolder .dot{background:var(--bad)}
 .starting .dot{background:var(--acc);animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}
 .detail{font-size:12px;color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-height:180px;overflow:auto}
 .failed .detail{font-family:ui-monospace,Menlo,monospace}
@@ -353,12 +499,28 @@ button,a.btn{font:inherit;border-radius:8px;border:1px solid var(--line);backgro
 button:hover,a.btn:hover{border-color:var(--acc)}.primary{background:var(--acc)!important;border-color:var(--acc)!important;color:var(--card)!important;font-weight:600}
 button.bad:hover{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.5;cursor:default}
 #gone{padding:40px}
+#set{max-width:1000px;margin:0 auto 80px;padding:0 20px}#set section{gap:12px}#set h2{font-size:16px}
+#set .t{display:grid;grid-template-columns:110px 1fr 110px;gap:10px;align-items:center}#set .t.wide{grid-template-columns:110px 1fr}
+#set label{font-size:13px;color:var(--mute)}#set .head{font-size:12px;color:var(--mute)}
+input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-width:0}
+input:focus{outline:2px solid var(--acc);outline-offset:-1px}
+#msg{font-size:13px;color:var(--mute);align-self:center}#msg.bad{color:var(--bad)}
+main{padding-bottom:24px!important}
 </style></head><body>
-<header><h1>Trailhead</h1><span id="ver"></span><button id="quit" class="bad">Quit all</button></header>
+<header><h1>Trailhead</h1><span id="ver"></span><button id="gear">Settings</button><button id="quit" class="bad">Quit all</button></header>
 <main id="cards"></main>
+<div id="set" hidden><section>
+<h2>Settings</h2>
+<p class="blurb">Leave a box empty to use what is shown in grey. A tool must be stopped before its folder or port is changed.</p>
+<div class="t head"><span></span><span>Folder</span><span>Port</span></div>
+<div id="rows"></div>
+<div class="t wide"><label for="addons">Anki add-ons</label><input id="addons" spellcheck="false"></div>
+<div class="row"><button id="save" class="primary">Save</button><span id="msg"></span></div>
+</section></div>
 <script>
 const T="__TOKEN__",$=s=>document.querySelector(s);
-const WORDS={running:"Running",stopped:"Stopped",starting:"Starting\u2026",failed:"Failed to start",blocked:"Port in use",missing:"Not found"};
+const WORDS={running:"Running",stopped:"Stopped",starting:"Starting\u2026",failed:"Failed to start",blocked:"Port in use",missing:"Not found",
+  installed:"Installed in Anki",off:"Installed, but switched off in Anki",absent:"Not installed",nofolder:"Add-ons folder not found"};
 let cards=[],busy=new Set(),stopped=false,drawn="";
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 async function api(path,body){
@@ -376,7 +538,9 @@ function draw(){
     const line=el("div","state");line.append(el("span","dot"),el("span",null,WORDS[st]||st));s.append(line);
     if(c.detail&&st!=="starting")s.append(el("p","detail",c.detail));
     const row=el("div","row");
-    if(st==="running"){
+    if(c.kind==="addon"){
+      const b=el("button",null,"Open Anki");b.onclick=anki;row.append(b);
+    }else if(st==="running"){
       const a=el("a","btn primary","Open");a.href=c.url;a.target="_blank";a.rel="noopener";row.append(a);
       const b=el("button","bad","Stop");b.onclick=()=>stop(c);b.disabled=busy.has(c.key);row.append(b);
     }else if(st==="stopped"||st==="failed"){
@@ -400,13 +564,34 @@ async function stop(c){
   busy.add(c.key);draw();
   try{await api("/api/stop",{key:c.key})}catch(e){alert(e.message)}
   busy.delete(c.key);refresh()}
+async function anki(){try{await api("/api/anki",{x:1})}catch(e){alert(e.message)}}
+function say(text,bad){const m=$("#msg");m.textContent=text;m.className=bad?"bad":""}
+function fill(s){
+  const rows=$("#rows");rows.replaceChildren();
+  for(const t of s.tools){
+    const r=el("div","t");r.dataset.key=t.key;r.style.marginBottom="10px";
+    const f=el("input"),p=el("input");f.value=t.folder;f.placeholder=t.folder_default;f.spellcheck=false;f.name="folder";
+    p.value=t.port;p.placeholder=t.port_default;p.inputMode="numeric";p.name="port";
+    f.setAttribute("aria-label",t.name+" folder");p.setAttribute("aria-label",t.name+" port");
+    r.append(el("label",null,t.name),f,p);rows.append(r);
+  }
+  $("#addons").value=s.anki_addons;$("#addons").placeholder=s.anki_addons_default;
+}
+$("#gear").onclick=async()=>{
+  const box=$("#set");if(!box.hidden){box.hidden=true;return}
+  try{fill(await api("/api/settings"));say("");box.hidden=false;box.scrollIntoView({behavior:"smooth"})}catch(e){alert(e.message)}};
+$("#save").onclick=async()=>{
+  const tools={};for(const r of document.querySelectorAll("#rows .t"))
+    tools[r.dataset.key]={folder:r.querySelector("[name=folder]").value,port:r.querySelector("[name=port]").value};
+  try{fill(await api("/api/settings",{tools,anki_addons:$("#addons").value}));say("Saved.");refresh()}
+  catch(e){say(e.message,true)}};
 $("#quit").onclick=async()=>{
-  const on=cards.filter(c=>c.state==="running").map(c=>c.name);
+  const on=cards.filter(c=>c.kind==="page"&&c.state==="running").map(c=>c.name);
   const what=on.length?"This stops "+on.join(", ")+" and Trailhead.\n\nTrailhead cannot see whether a tool is in the middle of a job. If one is, that job is lost.":"No tools are running. This stops Trailhead.";
   if(!confirm("Quit all?\n\n"+what))return;
   stopped=true;$("#quit").disabled=true;
   await api("/api/quit",{x:1}).catch(()=>{});
-  document.body.replaceChildren(el("p",null,"Trailhead has stopped. You can close this tab."));document.body.firstChild.id="gone"};
+  document.body.replaceChildren(el("p",null,"Trailhead has stopped. You can close this tab. Anki, if open, is left as it is."));document.body.firstChild.id="gone"};
 refresh();setInterval(refresh,3000);
 </script></body></html>"""
 
@@ -449,7 +634,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ok():
             return self._send(403, {"error": "Forbidden"})
         if u.path == "/api/state":
-            return self._send(200, {"version": __version__, "tools": RUNNER.cards()})
+            folder = addons_dir(read_settings(SETTINGS_PATH))
+            return self._send(200, {"version": __version__,
+                                    "tools": RUNNER.cards() + [addon_card(a, folder) for a in ADDONS]})
+        if u.path == "/api/settings":
+            return self._send(200, settings_view(read_settings(SETTINGS_PATH), BASE_DIR))
         self._send(404, {"error": "Not found"})
 
     def do_POST(self):
@@ -464,6 +653,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
+            if u.path == "/api/anki":
+                problem = open_anki()
+                return self._send(400 if problem else 200, {"error": problem} if problem else {"ok": True})
+            if u.path == "/api/settings":
+                try:
+                    new = apply_settings(read_settings(SETTINGS_PATH), body, BASE_DIR, OWN_PORT,
+                                         RUNNER.running_keys())
+                    write_settings(SETTINGS_PATH, new)
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                except OSError as e:
+                    return self._send(400, {"error": "The settings could not be saved: %s" % e})
+                RUNNER.retool(resolve_tools(new, BASE_DIR))
+                return self._send(200, settings_view(new, BASE_DIR))
             key = body.get("key") if isinstance(body, dict) else None
             if key not in RUNNER.tools:
                 return self._send(400, {"error": "No such tool"})
@@ -490,7 +693,7 @@ def already_running(port):
 
 
 def main():
-    global RUNNER, OPEN_BROWSER
+    global RUNNER, OPEN_BROWSER, SETTINGS_PATH, OWN_PORT
     ap = argparse.ArgumentParser(description="PathToFluent Trailhead %s - one page for all the tools" % __version__)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--no-browser", action="store_true", help="do not open any page")
@@ -510,7 +713,9 @@ def main():
     except OSError:
         sys.exit("%s: port %d is in use by something else. Try --port with another number." % (APP, args.port))
 
-    RUNNER = Runner(resolve_tools(read_settings(args.settings), os.path.dirname(HERE)))
+    SETTINGS_PATH = os.path.abspath(os.path.expanduser(args.settings))
+    OWN_PORT = httpd.server_address[1]
+    RUNNER = Runner(resolve_tools(read_settings(SETTINGS_PATH), BASE_DIR))
 
     def leave(signum, frame):
         raise KeyboardInterrupt
