@@ -1,0 +1,144 @@
+---
+project: Trailhead
+status: building
+owner: PathToFluent
+type: Python script (local browser app), plus a small Mac app for the Dock
+created: 2026-12-25
+updated: 2026-12-25
+---
+
+# Trailhead
+
+## 1. Goal
+One page from which every PathToFluent tool is started and opened, so that no tool has to be started from the command line. Working means: click the Dock icon, see the tools, click one, and it is in front of you.
+
+## 2. How I'll use it
+
+1. I click the Trailhead icon in the Dock. The Trailhead page opens in my browser.
+2. I see a card for each tool, each marked running or stopped.
+3. I click Open on Logbook. If it was stopped it starts, and its page opens in a new tab.
+4. When I have finished with a tool I press Stop on its card, or leave it.
+5. At the end I press Quit all. The tools and Trailhead stop.
+
+## 3. Rules
+
+**The page**
+1. `python3 trailhead.py` serves one page on port 8780 and opens it in the browser. `--port` changes the port; `--no-browser` does not open it.
+2. If Trailhead is already running, starting it again opens the existing page and starts nothing new.
+3. The page shows one card per tool, in this order: Trailblazer, Beeline, Logbook, Waypoint, Checkpoint.
+4. Each card shows the tool's name, one line on what it does, and its version.
+
+**Tools that are pages (Trailblazer, Beeline, Logbook)**
+5. A card shows Running or Stopped. Running means the tool answers on its port, whoever started it. The page checks every few seconds without being reloaded.
+6. Open on a stopped tool starts it with `--no-browser` on its usual port, waits until it answers, then opens its page in a new tab.
+7. Open on a running tool opens its page and starts nothing.
+8. If a tool has not answered within 15 seconds of being started, the card says it failed to start and shows the last lines the tool printed.
+9. If a tool's port is held by something that is not that tool, the card says so and Trailhead neither starts nor stops anything on it.
+10. Stop on a tool Trailhead started ends that process.
+11. Stop on a tool that was already running when Trailhead found it works only if the process on its port is that tool's own script; it is then ended the same way. Otherwise rule 9 applies.
+12. Stop asks first, naming the tool. Trailhead cannot see whether a tool is in the middle of a job; the question says so.
+13. A tool's folder that is missing gives a card that says where Trailhead looked, with no Open button.
+
+**Tools inside Anki (Waypoint, Checkpoint)**
+14. A card shows the installed version, read from Anki's add-ons folder, or "not installed".
+15. Its one button, Open Anki, brings Anki to the front, starting it if need be. Trailhead does not choose the profile; Anki asks as it always does.
+16. Trailhead never writes to Anki's folders.
+
+**Quitting**
+17. Quit all asks first, naming the tools that are running, then stops the tools Trailhead started and those rule 11 allows, then stops Trailhead.
+18. The page then says Trailhead has stopped and the tab can be closed.
+19. If Trailhead is ended any other way (Ctrl-C, the Mac shutting down), the tools it started are ended with it.
+
+**The Dock icon**
+20. `Trailhead.app` is a small Mac app with the PathToFluent icon. Opening it starts Trailhead if it is not running and opens the page (rule 2 covers a second click).
+21. The app is built on the owner's Mac by a script in the repository; the built app is not committed.
+
+**Safety**
+22. Trailhead listens on localhost only, and every request that starts or stops something carries a token made at start-up, as Logbook's do.
+23. Trailhead reads no tool's data and no tool's settings. It only starts, stops and links.
+
+## 4. Examples
+
+| # | Given | Expected |
+|---|-------|----------|
+| 1 | Nothing running. Click Open on Logbook. | Logbook starts on 8778; its card turns to Running; its page opens in a new tab. |
+| 2 | Logbook was started by hand from Terminal before Trailhead. | Its card shows Running. Open opens it. Stop ends it (rule 11). |
+| 3 | Beeline running, started by Trailhead. Click Stop, confirm. | Beeline ends; card shows Stopped. Beeline needs no Quit button of its own for this. |
+| 4 | Some other program holds port 8777. | Trailblazer's card says the port is in use by something else. No Open, no Stop. |
+| 5 | Trailhead running. Click the Dock icon again. | The existing page comes up. No second Trailhead, no error. |
+| 6 | Waypoint 0.8.1 installed, Checkpoint not installed. | Waypoint card: 0.8.1. Checkpoint card: not installed. Both have Open Anki. |
+| 7 | The `beeline` folder has been moved. | Beeline's card says where it looked; no Open button. Other cards unaffected. |
+| 8 | Two tools running. Quit all, confirm. | Both stop, Trailhead stops, the page says so. |
+| 9 | A tool's script fails at once (say, a syntax error). | Within 15 seconds the card says it failed to start and shows the error text. |
+
+## 5. Not doing
+
+- Scout. It is a command-line tool and still early; it gets a card when it has a page of its own.
+- Changing any tool's settings, or showing its data or progress.
+- Starting tools when the Mac starts, or keeping them running in the background.
+- Installing or updating tools or add-ons.
+- Windows and Linux. The page itself would work there; the Dock app and Open Anki are Mac only.
+
+## 6. Inputs and outputs
+
+- **Reads:** each tool's script, to find its version; Anki's add-ons folder, for the two add-on versions; its own settings file.
+- **Writes:** `~/.pathtofluent/trailhead-settings.json`, and only when a setting is changed. Nothing else.
+- **Settings I can change:** the folder each tool lives in (default: the folders beside Trailhead's own), each tool's port (defaults 8777, 8779, 8778), Anki's add-ons folder.
+
+## 7. Where it runs
+
+- The owner's Mac. Python 3, standard library only. The three page tools in folders beside `trailhead/`. Anki installed for the add-on cards.
+
+## 8. Decisions made
+
+| Decision | Why |
+|----------|-----|
+| Name: Trailhead | Owner's choice, 2026-12-25. Where every trail starts. |
+| Tools start on click, with Stop per tool and Quit all | Owner's choice. Nothing runs that is not wanted. |
+| Waypoint and Checkpoint each get a card that opens Anki | Owner's choice. |
+| Scout left out for now | Owner's choice. |
+| Stop ends the process rather than calling each tool's own quit route | Works for Beeline, which has no quit route, and needs no tool's token. |
+| Port 8780 | Next after Trailblazer 8777, Logbook 8778, Beeline 8779. |
+| Licence AGPL-3.0 or later; repository public once the scan is clean | Owner's word, 2026-12-25: the same as the other tools. |
+| Stop asks a tool to end as Ctrl-C would, then insists if it has not gone in a few seconds | Lets a tool tidy up after itself. |
+| Trailhead, not the page, opens a tool's page after starting it | A browser blocks a new tab that opens some seconds after the click. |
+| The settings file is read from stage 1 (folders and ports), written from stage 2 | Trials need spare ports so the owner's running tools are not touched. `--settings` names another file. |
+| If port 8780 is held by something that is not Trailhead, it says so and exits | The Dock icon must always lead to the same address. |
+| A tool's version is read from its script: `__version__ = "x"` or `APP, VERSION = "name", "x"` | The two spellings the tools use. |
+| The page redraws only when something has changed | A redraw every three seconds took buttons from under the pointer. |
+
+## 9. Open questions
+
+- [ ] Claude: whether tools started from `Trailhead.app` can read the external drive. A Beeline started by another app's launcher once hung listing that drive, which looked like the Mac's permission for removable drives. To be tried in stage 3; the Mac may ask once to allow Trailhead.
+- [x] Owner: licence. AGPL-3.0 or later, 2026-12-25.
+- [x] Owner: private or public. Public once it passes the scan, 2026-12-25.
+
+## 10. Build stages
+
+- [x] **Stage 1:** the page, with the three page tools: running or stopped, Open, Stop, Quit all (rules 1 to 13, 17 to 19, 22, 23).
+- [ ] **Stage 2:** the Waypoint and Checkpoint cards and Open Anki (rules 14 to 16); settings file.
+- [ ] **Stage 3:** `Trailhead.app` and its build script (rules 20, 21); the external-drive question answered.
+- [ ] **Later:** a Scout card.
+
+## 11. How to check it works
+
+- `python3 tests/test_trailhead.py`: 16 tests, with stand-in tools on spare ports.
+- Stage 1, tried on 2026-12-25 with the real Trailblazer, Beeline and Logbook on spare ports: examples 1, 3, 5, 7 and 8 from the page or its requests; rule 19 by ending Trailhead from outside; requests without the token refused.
+- Examples 2, 4 and 9 pass in the tests with stand-in tools, not with the real ones.
+- Not tried: the browser opening by itself (every trial ran with `--no-browser`); the real ports 8777 to 8780; a tool reading the external drive when started from Trailhead; a tool stopped in the middle of a job.
+- Example 6 is stage 2.
+
+## 12. Instructions for Claude
+
+- Read this whole file before writing anything.
+- Build only the next unchecked stage, then stop and tell me what to test.
+- If a rule is unclear or two rules conflict, ask me before building. For small details not covered here, decide, and record the choice under "Decisions made".
+- Check the examples in section 4 against the code and tell me which pass.
+- Tell me plainly what you could not test.
+- When done, update: status, the stage checkboxes, "Decisions made", and the log.
+- Trials must not stop or restart a tool the owner has running; use other ports and scratch copies.
+
+## 13. Log
+
+- 2026-12-25: stage 1 built, 0.1.0. Next: the owner tries it; then stage 2, the Anki cards.
+- 2026-12-25: spec written from the owner's answers and agreed.

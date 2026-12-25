@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""PathToFluent Trailhead - one page from which the other tools are started.
+
+Run:  python3 trailhead.py
+It opens a page in your browser with a card for each tool. Open starts a tool
+if it is stopped and brings up its page; Stop ends it; Quit all ends the lot.
+
+Standard library only. Listens on this computer only.
+
+Copyright (C) 2026 PathToFluent
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. It comes with no warranty. See LICENSE.
+"""
+import argparse, collections, json, os, re, secrets, signal, socket, subprocess
+import sys, threading, time, urllib.error, urllib.request, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+APP = "Trailhead"
+__version__ = "0.1.0"
+DEFAULT_PORT = 8780
+START_WAIT = 15.0          # seconds a tool is given to answer (rule 8)
+SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".pathtofluent", "trailhead-settings.json")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# The tools that are pages, in the order of their cards (rule 3).
+TOOLS = [
+    {"key": "trailblazer", "name": "Trailblazer", "script": "trailblazer.py", "port": 8777,
+     "blurb": "Builds sentence cards with audio and a picture from a video and its subtitles."},
+    {"key": "beeline", "name": "Beeline", "script": "beeline.py", "port": 8779,
+     "blurb": "Condenses an episode to its spoken lines, as audio for listening."},
+    {"key": "logbook", "name": "Logbook", "script": "logbook.py", "port": 8778,
+     "blurb": "Logs study time against shows, courses and books, with totals and milestones."},
+]
+
+
+# ---------------------------------------------------------------- logic
+
+def read_settings(path):
+    """The settings file as a dict; {} if it is missing or unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def resolve_tools(settings, base_dir, tools=TOOLS):
+    """The tool list with each tool's folder and port filled in.
+    Defaults: the folder beside Trailhead's own, named after the tool, and the
+    tool's usual port. The settings file may give another folder or port."""
+    over = settings.get("tools") if isinstance(settings.get("tools"), dict) else {}
+    out = []
+    for t in tools:
+        o = over.get(t["key"]) if isinstance(over.get(t["key"]), dict) else {}
+        folder = o.get("folder") or os.path.join(base_dir, t["key"])
+        port = o.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or not 0 < port < 65536:
+            port = t["port"]
+        r = dict(t)
+        r["folder"] = os.path.abspath(os.path.expanduser(str(folder)))
+        r["port"] = port
+        r["path"] = os.path.join(r["folder"], t["script"])
+        out.append(r)
+    return out
+
+
+# Matches  __version__ = "0.3.0"   and   APP, VERSION = "Name", "1.7.1"
+_VERSION_RE = re.compile(
+    r"""^(?:\w+\s*,\s*)?(?:__version__|VERSION)\s*=\s*(?:["'][^"']*["']\s*,\s*)?["']([^"']+)["']\s*$""", re.M)
+
+
+def version_in(text):
+    """The version a tool's script declares, or ""."""
+    m = _VERSION_RE.search(text or "")
+    return m.group(1) if m else ""
+
+
+def script_version(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return version_in(f.read(200000))
+    except OSError:
+        return ""
+
+
+def command_is_tool(command, script):
+    """True if a process's command line is running this tool's script.
+    `command` is the line ps gives; `script` is a file name like logbook.py."""
+    if not command or not script:
+        return False
+    for word in command.split():
+        if os.path.basename(word) == script:
+            return True
+    return False
+
+
+def card_state(script_exists, port_open, holder_is_tool, starting=False, failed=False):
+    """What a card shows. One of: missing, starting, running, blocked, failed, stopped."""
+    if starting:
+        return "starting"
+    if port_open:
+        return "running" if holder_is_tool else "blocked"
+    if not script_exists:
+        return "missing"
+    if failed:
+        return "failed"
+    return "stopped"
+
+
+def tail_text(lines, limit=12):
+    """The last few lines a tool printed, as one string."""
+    kept = [str(l).rstrip("\n") for l in lines if str(l).strip()]
+    return "\n".join(kept[-limit:])
+
+
+def launch_command(python, tool):
+    """The command that starts a tool (rule 6)."""
+    return [python, tool["path"], "--no-browser", "--port", str(tool["port"])]
+
+
+# ---------------------------------------------------------------- the machine
+
+def port_open(port, timeout=0.3):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def port_holder(port):
+    """(pid, command line) of the process listening on a port, or (None, "")."""
+    try:
+        out = subprocess.run(["lsof", "-nP", "-iTCP:%d" % port, "-sTCP:LISTEN", "-t"],
+                             capture_output=True, text=True, timeout=5).stdout
+        pids = [int(x) for x in out.split() if x.isdigit()]
+        if not pids:
+            return None, ""
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pids[0])],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        return pids[0], cmd
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, ""
+
+
+class Runner:
+    """Starts and stops the tools, and says what state each is in."""
+
+    def __init__(self, tools, python=None, start_wait=START_WAIT):
+        self.tools = {t["key"]: t for t in tools}
+        self.order = [t["key"] for t in tools]
+        self.python = python or sys.executable
+        self.start_wait = start_wait
+        self.procs = {}      # key -> Popen we started
+        self.output = {}     # key -> deque of printed lines
+        self.failed = {}     # key -> text shown on the card
+        self.starting = set()
+        self.lock = threading.Lock()
+        self.locks = {k: threading.Lock() for k in self.order}
+
+    # -- looking
+    def _ours(self, key):
+        p = self.procs.get(key)
+        return p is not None and p.poll() is None
+
+    def _look(self, tool):
+        """(port open?, holder is this tool?, pid)"""
+        if not port_open(tool["port"]):
+            return False, False, None
+        pid, cmd = port_holder(tool["port"])
+        return True, command_is_tool(cmd, tool["script"]), pid
+
+    def card(self, key):
+        t = self.tools[key]
+        exists = os.path.isfile(t["path"])
+        is_open, is_tool, _ = self._look(t)
+        with self.lock:
+            starting = key in self.starting
+            failed = self.failed.get(key, "")
+        state = card_state(exists, is_open, is_tool, starting, bool(failed))
+        if state == "running" and failed:
+            with self.lock:
+                self.failed.pop(key, None)
+        c = {"key": key, "name": t["name"], "blurb": t["blurb"], "state": state,
+             "version": script_version(t["path"]) if exists else "",
+             "url": "http://127.0.0.1:%d/" % t["port"], "port": t["port"], "detail": ""}
+        if state == "running":
+            c["by"] = "trailhead" if self._ours(key) else "other"
+        elif state == "missing":
+            c["detail"] = "Not found. Trailhead looked for %s" % t["path"]
+        elif state == "blocked":
+            c["detail"] = ("Port %d is in use by something that is not %s. "
+                           "Trailhead will not start or stop anything on it." % (t["port"], t["name"]))
+        elif state == "failed":
+            c["detail"] = failed
+        return c
+
+    def cards(self):
+        return [self.card(k) for k in self.order]
+
+    # -- starting
+    def _pump(self, key, proc):
+        buf = self.output[key]
+        try:
+            for line in proc.stdout:
+                buf.append(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                proc.stdout.close()
+            except (OSError, ValueError):
+                pass
+
+    def start(self, key):
+        """Start a tool and wait until it answers. Returns its card."""
+        t = self.tools[key]
+        with self.locks[key]:
+            state = self.card(key)["state"]
+            if state in ("running", "blocked", "missing"):
+                return self.card(key)
+            with self.lock:
+                self.starting.add(key)
+                self.failed.pop(key, None)
+            try:
+                self._start(key, t)
+            finally:
+                with self.lock:
+                    self.starting.discard(key)
+        return self.card(key)
+
+    def _start(self, key, t):
+        env = dict(os.environ, PYTHONUNBUFFERED="1")
+        self.output[key] = collections.deque(maxlen=40)
+        try:
+            proc = subprocess.Popen(launch_command(self.python, t), cwd=t["folder"], env=env,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, errors="replace",
+                                    start_new_session=True)
+        except OSError as e:
+            self._fail(key, "%s could not be started: %s" % (t["name"], e))
+            return
+        self.procs[key] = proc
+        threading.Thread(target=self._pump, args=(key, proc), daemon=True).start()
+        deadline = time.monotonic() + self.start_wait
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                time.sleep(0.2)   # let the last lines arrive
+                self._fail(key, "%s failed to start." % t["name"])
+                return
+            is_open, is_tool, pid = self._look(t)
+            if is_open and is_tool:
+                return
+            time.sleep(0.25)
+        self._end(proc)
+        self._fail(key, "%s did not answer on port %d within %d seconds, so it was stopped."
+                   % (t["name"], t["port"], round(self.start_wait)))
+
+    def _fail(self, key, message):
+        text = tail_text(self.output.get(key, ()))
+        with self.lock:
+            self.failed[key] = message + ("\n\n" + text if text else "")
+
+    # -- stopping
+    @staticmethod
+    def _end(proc):
+        """End a process we started: ask politely, then insist."""
+        for sig, wait in ((signal.SIGINT, 3), (signal.SIGTERM, 2), (signal.SIGKILL, 2)):
+            if proc.poll() is not None:
+                break
+            try:
+                proc.send_signal(sig)
+                proc.wait(timeout=wait)
+            except subprocess.TimeoutExpired:
+                continue
+            except OSError:
+                break
+        if proc.poll() is not None and proc.stdout:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+
+    def stop(self, key):
+        """Stop a tool if rules 10 and 11 allow it. Returns its card."""
+        t = self.tools[key]
+        with self.locks[key]:
+            if self._ours(key):
+                self._end(self.procs[key])
+            else:
+                is_open, is_tool, pid = self._look(t)
+                if is_open and is_tool and pid:
+                    for sig in (signal.SIGINT, signal.SIGTERM):
+                        try:
+                            os.kill(pid, sig)
+                        except OSError:
+                            break
+                        if self._gone(t["port"], 3):
+                            break
+        return self.card(key)
+
+    @staticmethod
+    def _gone(port, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if not port_open(port, 0.2):
+                return True
+            time.sleep(0.15)
+        return not port_open(port, 0.2)
+
+    def stop_all(self):
+        """Stop every running tool that may be stopped (rule 17)."""
+        for key in self.order:
+            if self.card(key)["state"] == "running":
+                self.stop(key)
+
+    def end_ours(self):
+        """End only what Trailhead started (rule 19)."""
+        for key in self.order:
+            if self._ours(key):
+                self._end(self.procs[key])
+
+
+# ---------------------------------------------------------------- the page
+
+TOKEN = secrets.token_urlsafe(16)
+RUNNER = None
+OPEN_BROWSER = True
+
+PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Trailhead</title>
+<style>
+:root{--bg:#f4f4f1;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#e2e2dd;--acc:#2f6f5e;--acc2:#e7f1ee;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#161617;--card:#212123;--ink:#ececec;--mute:#9a9aa0;--line:#333336;--acc:#6fc3ab;--acc2:#23332f;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:18px 28px;max-width:1000px;margin:0 auto}header h1{font-size:20px;margin:0;letter-spacing:-.01em}
+header span{color:var(--mute);font-size:13px;flex:1}
+main{max-width:1000px;margin:0 auto;padding:0 20px 80px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:8px;min-width:0}
+section h2{margin:0;font-size:17px;display:flex;align-items:baseline;gap:8px}section h2 small{font-weight:400;font-size:12px;color:var(--mute)}
+.blurb{color:var(--mute);font-size:13px;margin:0;flex:1}
+.state{font-size:13px;display:flex;align-items:center;gap:7px}.dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
+.running .dot{background:var(--acc)}.failed .dot,.blocked .dot,.missing .dot{background:var(--bad)}
+.starting .dot{background:var(--acc);animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}
+.detail{font-size:12px;color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-height:180px;overflow:auto}
+.failed .detail{font-family:ui-monospace,Menlo,monospace}
+.row{display:flex;gap:10px;margin-top:6px}
+button,a.btn{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit;padding:8px 16px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover,a.btn:hover{border-color:var(--acc)}.primary{background:var(--acc)!important;border-color:var(--acc)!important;color:var(--card)!important;font-weight:600}
+button.bad:hover{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.5;cursor:default}
+#gone{padding:40px}
+</style></head><body>
+<header><h1>Trailhead</h1><span id="ver"></span><button id="quit" class="bad">Quit all</button></header>
+<main id="cards"></main>
+<script>
+const T="__TOKEN__",$=s=>document.querySelector(s);
+const WORDS={running:"Running",stopped:"Stopped",starting:"Starting\u2026",failed:"Failed to start",blocked:"Port in use",missing:"Not found"};
+let cards=[],busy=new Set(),stopped=false,drawn="";
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+async function api(path,body){
+  const o={headers:{"X-Token":T}};
+  if(body){o.method="POST";o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
+  const r=await fetch(path,o),j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+function draw(){
+  const now=JSON.stringify([cards,[...busy]]);if(now===drawn)return;drawn=now;
+  const m=$("#cards");m.replaceChildren();
+  for(const c of cards){
+    const st=busy.has(c.key)&&c.state!=="running"?"starting":c.state;
+    const s=el("section",st);s.dataset.key=c.key;
+    const h=el("h2",null,c.name);if(c.version)h.append(el("small",null,c.version));s.append(h);
+    s.append(el("p","blurb",c.blurb));
+    const line=el("div","state");line.append(el("span","dot"),el("span",null,WORDS[st]||st));s.append(line);
+    if(c.detail&&st!=="starting")s.append(el("p","detail",c.detail));
+    const row=el("div","row");
+    if(st==="running"){
+      const a=el("a","btn primary","Open");a.href=c.url;a.target="_blank";a.rel="noopener";row.append(a);
+      const b=el("button","bad","Stop");b.onclick=()=>stop(c);b.disabled=busy.has(c.key);row.append(b);
+    }else if(st==="stopped"||st==="failed"){
+      const b=el("button","primary","Open");b.onclick=()=>open_(c);row.append(b);
+    }else if(st==="starting"){
+      const b=el("button","primary","Open");b.disabled=true;row.append(b);
+    }
+    if(row.children.length)s.append(row);
+    m.append(s);
+  }
+}
+async function refresh(){if(stopped)return;try{const s=await api("/api/state");cards=s.tools;$("#ver").textContent=s.version;draw()}catch(e){}}
+async function open_(c){
+  busy.add(c.key);draw();
+  try{const r=await api("/api/open",{key:c.key});
+    if(r.card.state==="running"&&!r.opened)window.open(r.card.url,"_blank","noopener");
+  }catch(e){alert(e.message)}
+  busy.delete(c.key);refresh()}
+async function stop(c){
+  if(!confirm("Stop "+c.name+"?\n\nTrailhead cannot see whether it is in the middle of a job. If it is, that job is lost."))return;
+  busy.add(c.key);draw();
+  try{await api("/api/stop",{key:c.key})}catch(e){alert(e.message)}
+  busy.delete(c.key);refresh()}
+$("#quit").onclick=async()=>{
+  const on=cards.filter(c=>c.state==="running").map(c=>c.name);
+  const what=on.length?"This stops "+on.join(", ")+" and Trailhead.\n\nTrailhead cannot see whether a tool is in the middle of a job. If one is, that job is lost.":"No tools are running. This stops Trailhead.";
+  if(!confirm("Quit all?\n\n"+what))return;
+  stopped=true;$("#quit").disabled=true;
+  await api("/api/quit",{x:1}).catch(()=>{});
+  document.body.replaceChildren(el("p",null,"Trailhead has stopped. You can close this tab."));document.body.firstChild.id="gone"};
+refresh();setInterval(refresh,3000);
+</script></body></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Trailhead"
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        if not isinstance(body, (bytes, str)):
+            body = json.dumps(body)
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _local(self):
+        return (self.headers.get("Host") or "").split(":")[0] in ("127.0.0.1", "localhost")
+
+    def _ok(self):
+        return self._local() and secrets.compare_digest(self.headers.get("X-Token") or "", TOKEN)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if not self._local():
+            return self._send(403, {"error": "Forbidden"})
+        if u.path == "/":
+            return self._send(200, PAGE.replace("__TOKEN__", TOKEN), "text/html; charset=utf-8")
+        if u.path == "/api/ping":      # lets a second Trailhead find the first (rule 2)
+            return self._send(200, {"app": APP, "version": __version__})
+        if not self._ok():
+            return self._send(403, {"error": "Forbidden"})
+        if u.path == "/api/state":
+            return self._send(200, {"version": __version__, "tools": RUNNER.cards()})
+        self._send(404, {"error": "Not found"})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if not self._ok():
+            return self._send(403, {"error": "Forbidden"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if u.path == "/api/quit":
+                RUNNER.stop_all()
+                self._send(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            key = body.get("key") if isinstance(body, dict) else None
+            if key not in RUNNER.tools:
+                return self._send(400, {"error": "No such tool"})
+            if u.path == "/api/open":
+                card = RUNNER.start(key)
+                opened = False
+                if card["state"] == "running" and OPEN_BROWSER:
+                    opened = bool(webbrowser.open(card["url"]))
+                return self._send(200, {"card": card, "opened": opened})
+            if u.path == "/api/stop":
+                return self._send(200, {"card": RUNNER.stop(key)})
+            self._send(404, {"error": "Not found"})
+        except Exception as e:
+            self._send(400, {"error": str(e) or e.__class__.__name__})
+
+
+def already_running(port):
+    """True if a Trailhead is answering on this port."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/ping" % port, timeout=1.5) as r:
+            return json.loads(r.read()).get("app") == APP
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+
+
+def main():
+    global RUNNER, OPEN_BROWSER
+    ap = argparse.ArgumentParser(description="PathToFluent Trailhead %s - one page for all the tools" % __version__)
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--no-browser", action="store_true", help="do not open any page")
+    ap.add_argument("--settings", metavar="FILE", default=SETTINGS_FILE, help="use another settings file")
+    ap.add_argument("--version", action="version", version=__version__)
+    args = ap.parse_args()
+    OPEN_BROWSER = not args.no_browser
+    url = "http://127.0.0.1:%d/" % args.port
+
+    if already_running(args.port):
+        print("%s is already running at %s" % (APP, url))
+        if OPEN_BROWSER:
+            webbrowser.open(url)
+        return 0
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        sys.exit("%s: port %d is in use by something else. Try --port with another number." % (APP, args.port))
+
+    RUNNER = Runner(resolve_tools(read_settings(args.settings), os.path.dirname(HERE)))
+
+    def leave(signum, frame):
+        raise KeyboardInterrupt
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(s, leave)
+        except (ValueError, OSError):
+            pass
+
+    print("%s %s is running at %s\nLeave this window open while you use it. Press Ctrl+C to quit."
+          % (APP, __version__, url))
+    if OPEN_BROWSER:
+        threading.Timer(0.4, webbrowser.open, args=(url,)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        RUNNER.end_ours()
+    print("\n%s stopped." % APP)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

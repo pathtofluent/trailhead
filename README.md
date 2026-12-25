@@ -1,0 +1,74 @@
+# PathToFluent Trailhead
+
+One page from which the other PathToFluent tools are started, so that none of them has to be started from the command line.
+
+Part of the [PathToFluent](https://github.com/pathtofluent) tools.
+
+## What it does today (0.1.0)
+
+- Shows a card for Trailblazer, Beeline and Logbook, each marked running or stopped, with its version.
+- **Open** starts a tool if it is stopped and brings up its page.
+- **Stop** ends a tool. **Quit all** ends every running tool and Trailhead itself. Both ask first.
+- Notices tools you started yourself, and will stop those too.
+- If a tool fails to start, its card shows what the tool printed.
+
+Not yet: cards for the two Anki add-ons, and an icon for the Dock.
+
+## Run it
+
+Keep the tools in folders side by side:
+
+```
+somewhere/
+  trailhead/
+  trailblazer/
+  beeline/
+  logbook/
+```
+
+Then:
+
+```
+python3 trailhead/trailhead.py
+```
+
+The page opens at `http://127.0.0.1:8780/`. Leave the Terminal window open while you use it.
+
+Needs Python 3 on a Mac. Nothing to install. Linux should work but has not been tried.
+
+## Good to know
+
+- Trailhead cannot see whether a tool is in the middle of a job. Stopping a tool that is working loses that job.
+- If Trailhead is ended, the tools it started end with it. Tools you started yourself are left alone unless you press Stop or Quit all.
+- Starting Trailhead a second time opens the page of the one already running.
+- It listens on your own computer only, and reads none of the other tools' data or settings.
+
+## If your folders are elsewhere
+
+Write `~/.pathtofluent/trailhead-settings.json`, with only the tools that differ:
+
+```json
+{"tools": {"logbook": {"folder": "/path/to/logbook", "port": 8778}}}
+```
+
+## Tests
+
+```
+python3 tests/test_trailhead.py
+```
+
+## The PathToFluent tools
+
+| Tool | What it does |
+|------|--------------|
+| [Trailhead](https://github.com/pathtofluent/trailhead) | One page from which the others are started |
+| [Trailblazer](https://github.com/pathtofluent/trailblazer) | Turns a video and its subtitles into an Anki deck |
+| [Beeline](https://github.com/pathtofluent/beeline) | Condenses an episode to its spoken lines, as audio |
+| [Waypoint](https://github.com/pathtofluent/waypoint) | Sorts sentence cards so the next one has exactly one unknown word |
+| [Checkpoint](https://github.com/pathtofluent/checkpoint) | A single Complete button for chapter and lesson cards |
+| [Scout](https://github.com/pathtofluent/scout) | Finds Netflix titles by country and original language |
+| [Logbook](https://github.com/pathtofluent/logbook) | Logs your time with a language and tracks hours, known words and milestones |
+
+## Licence
+
+GNU AGPL v3 or later. See `LICENSE`.
