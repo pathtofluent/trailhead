@@ -1,16 +1,26 @@
 # Changelog
 
 ## Known gaps
-- No Dock icon yet. That is stage 3.
+- The Dock app has been opened by the Mac's `open` command on a trial build, not yet by a click on the real Dock icon.
+- The app is a pointer to this folder and to the Python that built it. Move either and it must be built again; it says so.
+- The Dock icon shows no dot while Trailhead runs, and its menu has no Quit. Use Quit all on the page.
+- Started from the Dock, Trailhead keeps running after the browser tab is closed, until Quit all or the Mac shuts down.
+- A rebuilt app may be asked again by the Mac for permission to read a removable drive.
 - The Open Anki button has not been pressed for real; the tests use a stand-in.
 - Open Anki does not choose a profile, and Trailhead cannot tell whether Anki is open.
 - Trailhead cannot tell whether a tool is in the middle of a job. Stop and Quit all warn of this and then do as they are told.
 - A tool that is running but too busy to answer for a moment may show as Stopped until the next check.
 - If Trailhead is killed outright (`kill -9`, or a crash), the tools it started keep running. Start Trailhead again and it will find them.
-- Whether a tool started from Trailhead can read an external drive is untried. It should when Trailhead itself is started from Terminal.
 - The page is not built for a phone.
 
-## 0.2.1 - 2026-12-25 (not released)
+## 0.3.0 - 2026-12-25 (not released)
+Added
+- **The Dock app.** `python3 build_app.py` writes `dist/PathToFluent Trailhead.app`, with the PathToFluent icon. Drag it to the Dock. A click starts Trailhead with no Terminal window and opens the page; a second click brings the page back.
+- `--background`, which is how the app starts Trailhead. What it prints goes to `~/.pathtofluent/trailhead.log`.
+- If Trailhead cannot start, or Python or the folder has moved, a dialog says what is wrong.
+- 12 more tests, 45 in all.
+
+## 0.2.1 - 2026-12-25
 Changed
 - The page, its tab and the line printed at start-up now say "PathToFluent Trailhead", as the other tools say theirs.
 

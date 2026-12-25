@@ -1,6 +1,6 @@
 ---
 project: Trailhead
-status: building
+status: testing
 owner: PathToFluent
 type: Python script (local browser app), plus a small Mac app for the Dock
 created: 2026-12-25
@@ -14,7 +14,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 2. How I'll use it
 
-1. I click the Trailhead icon in the Dock. The Trailhead page opens in my browser.
+1. I click the PathToFluent Trailhead icon in the Dock. The Trailhead page opens in my browser.
 2. I see a card for each tool, each marked running or stopped.
 3. I click Open on Logbook. If it was stopped it starts, and its page opens in a new tab.
 4. When I have finished with a tool I press Stop on its card, or leave it.
@@ -50,8 +50,12 @@ One page from which every PathToFluent tool is started and opened, so that no to
 19. If Trailhead is ended any other way (Ctrl-C, the Mac shutting down), the tools it started are ended with it.
 
 **The Dock icon**
-20. `Trailhead.app` is a small Mac app with the PathToFluent icon. Opening it starts Trailhead if it is not running and opens the page (rule 2 covers a second click).
-21. The app is built on the owner's Mac by a script in the repository; the built app is not committed.
+20. `PathToFluent Trailhead.app` is a small Mac app with the PathToFluent icon. Opening it starts Trailhead if it is not running and opens the page (rule 2 covers a second click).
+21. The app is built on the owner's Mac by `python3 build_app.py`, into `dist/`; the built app is not committed.
+30. The app holds no copy of Trailhead. It remembers where `trailhead.py` and Python were when it was built, and if either has gone it says so in a dialog and names the command that builds it again.
+31. Started from the app, Trailhead runs with no Terminal window (`--background`). What it would have printed goes to `~/.pathtofluent/trailhead.log`, written afresh at each start. It stops with Quit all.
+32. If Trailhead does not answer within 10 seconds of the app being opened, a dialog says so and shows the last lines of the log.
+33. The app adds Python's folder, the folder ffmpeg was found in, and the usual Homebrew folders to the PATH, so that tools started from it find what they find from Terminal.
 
 **Settings**
 24. A Settings panel on the page shows each page tool's folder and port and Anki's add-ons folder. An empty box means the default, which is shown in grey.
@@ -93,7 +97,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 ## 6. Inputs and outputs
 
 - **Reads:** each tool's script, to find its version; `manifest.json` and `meta.json` of the two add-ons in Anki's add-ons folder; its own settings file.
-- **Writes:** `~/.pathtofluent/trailhead-settings.json`, and only when a setting is changed. Nothing else.
+- **Writes:** `~/.pathtofluent/trailhead-settings.json`, and only when a setting is changed. `~/.pathtofluent/trailhead.log`, only when started from the app. `build_app.py` writes the app into `dist/`. Nothing else.
 - **Settings I can change:** the folder each tool lives in (default: the folders beside Trailhead's own), each tool's port (defaults 8777, 8779, 8778), Anki's add-ons folder.
 
 ## 7. Where it runs
@@ -120,11 +124,17 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | The add-on's version comes from `human_version` in its `manifest.json`, else its `meta.json` | Where both add-ons' builds put it. |
 | The add-on cards read the folder afresh at each check | An add-on installed or updated while the page is open shows within seconds. |
 | The page and its tab are headed "PathToFluent Trailhead"; the cards keep the short names | The owner's wish, 2026-12-25: every tool's page names itself the same way. |
+| The app is named "PathToFluent Trailhead", not "Trailhead" as first specified | The owner's wish of 2026-12-25 that every tool names itself the same way. It is the name under the Dock icon. |
+| The app is a shell script that hands over to `trailhead.py --background` and exits | A second click on the Dock icon then starts it afresh, which is what brings the page back. An app that stayed running would only be brought forward, and nothing would happen. |
+| The app shows no dot under its Dock icon while Trailhead runs | Follows from the line above. The page is the sign that it is running. |
+| The background Trailhead is started by Python, not by the shell | A program a shell puts in the background ignores the polite request to stop, and every Stop would wait three seconds. |
+| The app is signed ad hoc when it is built | Gives the Mac one identity to hang its permissions on. A rebuilt app is a new identity, and the Mac may ask again. |
+| `icon.png` in the repository is the PathToFluent icon | The build needs it, and it is already the public account's picture. |
 | The page redraws only when something has changed | A redraw every three seconds took buttons from under the pointer. |
 
 ## 9. Open questions
 
-- [ ] Claude: whether tools started from `Trailhead.app` can read the external drive. A Beeline started by another app's launcher once hung listing that drive, which looked like the Mac's permission for removable drives. To be tried in stage 3; the Mac may ask once to allow Trailhead.
+- [x] Claude: whether tools started from the app can read the external drive. They can: on 2026-12-25 a Beeline started from a trial build of the app listed the drive at once, with no hang. The app was opened by the Mac's `open` command, not by a click on the Dock. Whether the Mac asked the owner for permission on screen could not be seen from the trial.
 - [x] Owner: licence. AGPL-3.0 or later, 2026-12-25.
 - [x] Owner: private or public. Public once it passes the scan, 2026-12-25.
 
@@ -132,16 +142,19 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 - [x] **Stage 1:** the page, with the three page tools: running or stopped, Open, Stop, Quit all (rules 1 to 13, 17 to 19, 22, 23).
 - [x] **Stage 2:** the Waypoint and Checkpoint cards and Open Anki (rules 14 to 16); settings file.
-- [ ] **Stage 3:** `Trailhead.app` and its build script (rules 20, 21); the external-drive question answered.
+- [x] **Stage 3:** `Trailhead.app` and its build script (rules 20, 21); the external-drive question answered.
 - [ ] **Later:** a Scout card.
 
 ## 11. How to check it works
 
 - `python3 tests/test_trailhead.py`: 33 tests, with stand-in tools on spare ports and a made-up add-ons folder.
+- `python3 tests/test_app.py`: 12 tests of the build script and the background start, in a scratch folder.
 - Stage 1, tried on 2026-12-25 with the real Trailblazer, Beeline and Logbook on spare ports: examples 1, 3, 5, 7 and 8 from the page or its requests; rule 19 by ending Trailhead from outside; requests without the token refused.
 - Examples 2, 4 and 9 pass in the tests with stand-in tools, not with the real ones.
 - Not tried: the browser opening by itself (every trial ran with `--no-browser`); the real ports 8777 to 8780; a tool reading the external drive when started from Trailhead; a tool stopped in the middle of a job.
 - Stage 2, tried on 2026-12-25 from the page: example 6 against the real add-ons folder, read only (Waypoint 0.8.1 installed, Checkpoint not installed, which is how that folder stands); examples 10 and 11; a port saved to a scratch settings file and a tool then started on it.
+- Stage 3, tried on 2026-12-25 with a trial build of the app on a spare port: opened once, Trailhead started with no Terminal window and answered; opened again, still one Trailhead (example 5); Beeline started from it found ffmpeg and listed the external drive; Quit all ended everything.
+- Not tried in stage 3: a click on the real Dock icon; the real app on port 8780; the dialogs, which the tests reach but do not show; what the app does after a restart of the Mac.
 - Not tried: the Open Anki button, in the tests only with a stand-in for the Mac's `open`. Pressing it for real would have opened the owner's own Anki.
 
 ## 12. Instructions for Claude
@@ -156,6 +169,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 13. Log
 
+- 2026-12-25: stage 3 built, 0.3.0: the Dock app and `--background`. All three stages are done. Next: the owner drags the app to the Dock and uses it.
 - 2026-12-25: 0.2.1: the page is headed "PathToFluent Trailhead", to match the other tools.
 - 2026-12-25: stage 2 built, 0.2.0: the add-on cards, Open Anki, the Settings panel. Next: stage 3, the Dock app.
 - 2026-12-25: stage 1 built, 0.1.0. Next: the owner tries it; then stage 2, the Anki cards.

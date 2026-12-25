@@ -5,6 +5,7 @@ Run:  python3 trailhead.py
 It opens a page in your browser with a card for each tool. Open starts a tool
 if it is stopped and brings up its page; Stop ends it; Quit all ends the lot.
 The two Anki add-ons get a card each, with their version and an Open Anki button.
+For an icon in the Dock, see build_app.py.
 
 Standard library only. Listens on this computer only.
 
@@ -21,9 +22,11 @@ from urllib.parse import urlparse
 
 APP = "PathToFluent Trailhead"   # as the page and Terminal show it
 PING = "Trailhead"             # how one Trailhead knows another; do not change
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 DEFAULT_PORT = 8780
 START_WAIT = 15.0          # seconds a tool is given to answer (rule 8)
+BACKGROUND_WAIT = 10.0     # seconds a background Trailhead is given to answer
+LOG_FILE = os.path.join(os.path.expanduser("~"), ".pathtofluent", "trailhead.log")
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".pathtofluent", "trailhead-settings.json")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ADDONS_DIR = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Anki2", "addons21")
@@ -251,6 +254,11 @@ def write_settings(path, settings):
         json.dump(settings, f, indent=2, sort_keys=True)
         f.write("\n")
     os.replace(tmp, path)
+
+
+def background_command(python, script, argv):
+    """The command a background start runs: the same one, without --background."""
+    return [python, script] + [a for a in argv if a != "--background"]
 
 
 def launch_command(python, tool):
@@ -693,12 +701,68 @@ def already_running(port):
         return False
 
 
+def alert(message):
+    """Tell the owner something when there is no Terminal window to print in."""
+    print(message, file=sys.stderr)
+    if sys.platform != "darwin":
+        return
+    try:
+        subprocess.run(["osascript", "-e", "on run a", "-e",
+                        'display alert "%s" message (item 1 of a)' % APP, "-e", "end run", message],
+                       capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def start_in_background(port, argv, log_path=LOG_FILE, wait=BACKGROUND_WAIT, tell=alert,
+                        python=None, script=None):
+    """Start Trailhead with no Terminal window and return once it answers (rule 20).
+    What it prints goes to the log file, written afresh each time. Returns 0, or 1 after
+    telling the owner what went wrong."""
+    cmd = background_command(python or sys.executable, script or os.path.abspath(__file__), argv)
+    try:
+        os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
+        log = open(log_path, "w", encoding="utf-8")
+    except OSError as e:
+        tell("Trailhead could not write its log, %s: %s" % (log_path, e))
+        return 1
+    try:
+        with log:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    env=dict(os.environ, PYTHONUNBUFFERED="1"), start_new_session=True)
+    except OSError as e:
+        tell("Trailhead could not be started: %s" % e)
+        return 1
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if already_running(port):
+            return 0
+        if proc.poll() is not None:
+            break
+        time.sleep(0.2)
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            said = tail_text(f.readlines(), 6)
+    except OSError:
+        said = ""
+    tell("Trailhead did not start." + ("\n\n" + said if said else ""))
+    return 1
+
+
 def main():
     global RUNNER, OPEN_BROWSER, SETTINGS_PATH, OWN_PORT
     ap = argparse.ArgumentParser(description="PathToFluent Trailhead %s - one page for all the tools" % __version__)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--no-browser", action="store_true", help="do not open any page")
     ap.add_argument("--settings", metavar="FILE", default=SETTINGS_FILE, help="use another settings file")
+    ap.add_argument("--background", action="store_true",
+                    help="start with no Terminal window; this is how the Dock app starts it")
     ap.add_argument("--version", action="version", version=__version__)
     args = ap.parse_args()
     OPEN_BROWSER = not args.no_browser
@@ -709,6 +773,8 @@ def main():
         if OPEN_BROWSER:
             webbrowser.open(url)
         return 0
+    if args.background:
+        return start_in_background(args.port, sys.argv[1:])
     try:
         httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError:
@@ -726,8 +792,9 @@ def main():
         except (ValueError, OSError):
             pass
 
-    print("%s %s is running at %s\nLeave this window open while you use it. Press Ctrl+C to quit."
-          % (APP, __version__, url))
+    print("%s %s is running at %s" % (APP, __version__, url))
+    if sys.stdout.isatty():
+        print("Leave this window open while you use it. Press Ctrl+C to quit.")
     if OPEN_BROWSER:
         threading.Timer(0.4, webbrowser.open, args=(url,)).start()
     try:
