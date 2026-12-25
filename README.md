@@ -4,7 +4,7 @@ One page from which the other PathToFluent tools are started, so that none of th
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools.
 
-## What it does today (0.2.0)
+## What it does today (0.2.1)
 
 - Shows a card for Trailblazer, Beeline and Logbook, each marked running or stopped, with its version.
 - **Open** starts a tool if it is stopped and brings up its page.

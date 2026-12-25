@@ -119,6 +119,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | Open Anki runs `open -a Anki` | The Mac's own way to start an app or bring it forward. Nothing of Anki's is touched. |
 | The add-on's version comes from `human_version` in its `manifest.json`, else its `meta.json` | Where both add-ons' builds put it. |
 | The add-on cards read the folder afresh at each check | An add-on installed or updated while the page is open shows within seconds. |
+| The page and its tab are headed "PathToFluent Trailhead"; the cards keep the short names | The owner's wish, 2026-12-25: every tool's page names itself the same way. |
 | The page redraws only when something has changed | A redraw every three seconds took buttons from under the pointer. |
 
 ## 9. Open questions
@@ -155,6 +156,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 13. Log
 
+- 2026-12-25: 0.2.1: the page is headed "PathToFluent Trailhead", to match the other tools.
 - 2026-12-25: stage 2 built, 0.2.0: the add-on cards, Open Anki, the Settings panel. Next: stage 3, the Dock app.
 - 2026-12-25: stage 1 built, 0.1.0. Next: the owner tries it; then stage 2, the Anki cards.
 - 2026-12-25: spec written from the owner's answers and agreed.

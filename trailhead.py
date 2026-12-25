@@ -19,8 +19,9 @@ import sys, threading, time, urllib.error, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-APP = "Trailhead"
-__version__ = "0.2.0"
+APP = "PathToFluent Trailhead"   # as the page and Terminal show it
+PING = "Trailhead"             # how one Trailhead knows another; do not change
+__version__ = "0.2.1"
 DEFAULT_PORT = 8780
 START_WAIT = 15.0          # seconds a tool is given to answer (rule 8)
 SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".pathtofluent", "trailhead-settings.json")
@@ -478,7 +479,7 @@ OWN_PORT = DEFAULT_PORT
 BASE_DIR = os.path.dirname(HERE)
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Trailhead</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>PathToFluent Trailhead</title>
 <style>
 :root{--bg:#f4f4f1;--card:#fff;--ink:#1d1d1f;--mute:#6b6b70;--line:#e2e2dd;--acc:#2f6f5e;--acc2:#e7f1ee;--bad:#b3261e}
 @media(prefers-color-scheme:dark){:root{--bg:#161617;--card:#212123;--ink:#ececec;--mute:#9a9aa0;--line:#333336;--acc:#6fc3ab;--acc2:#23332f;--bad:#ff8a80}}
@@ -507,7 +508,7 @@ input:focus{outline:2px solid var(--acc);outline-offset:-1px}
 #msg{font-size:13px;color:var(--mute);align-self:center}#msg.bad{color:var(--bad)}
 main{padding-bottom:24px!important}
 </style></head><body>
-<header><h1>Trailhead</h1><span id="ver"></span><button id="gear">Settings</button><button id="quit" class="bad">Quit all</button></header>
+<header><h1>PathToFluent Trailhead</h1><span id="ver"></span><button id="gear">Settings</button><button id="quit" class="bad">Quit all</button></header>
 <main id="cards"></main>
 <div id="set" hidden><section>
 <h2>Settings</h2>
@@ -630,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/":
             return self._send(200, PAGE.replace("__TOKEN__", TOKEN), "text/html; charset=utf-8")
         if u.path == "/api/ping":      # lets a second Trailhead find the first (rule 2)
-            return self._send(200, {"app": APP, "version": __version__})
+            return self._send(200, {"app": PING, "version": __version__})
         if not self._ok():
             return self._send(403, {"error": "Forbidden"})
         if u.path == "/api/state":
@@ -687,7 +688,7 @@ def already_running(port):
     """True if a Trailhead is answering on this port."""
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/api/ping" % port, timeout=1.5) as r:
-            return json.loads(r.read()).get("app") == APP
+            return json.loads(r.read()).get("app") == PING
     except (OSError, ValueError, urllib.error.URLError):
         return False
 

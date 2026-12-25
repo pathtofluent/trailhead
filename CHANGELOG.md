@@ -10,7 +10,11 @@
 - Whether a tool started from Trailhead can read an external drive is untried. It should when Trailhead itself is started from Terminal.
 - The page is not built for a phone.
 
-## 0.2.0 - 2026-12-25 (not released)
+## 0.2.1 - 2026-12-25 (not released)
+Changed
+- The page, its tab and the line printed at start-up now say "PathToFluent Trailhead", as the other tools say theirs.
+
+## 0.2.0 - 2026-12-25
 Added
 - **Cards for Waypoint and Checkpoint.** Each shows the version installed in Anki, or Not installed, or that it is switched off there. **Open Anki** starts Anki or brings it forward.
 - **Settings.** A panel on the page for each tool's folder and port and for Anki's add-ons folder. Empty means the default. Two tools cannot share a port, and a running tool cannot be moved.
