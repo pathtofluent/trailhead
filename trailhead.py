@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 APP = "PathToFluent Trailhead"   # as the page and Terminal show it
 PING = "Trailhead"             # how one Trailhead knows another; do not change
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 DEFAULT_PORT = 8780
 START_WAIT = 15.0          # seconds a tool is given to answer (rule 8)
 BACKGROUND_WAIT = 10.0     # seconds a background Trailhead is given to answer
@@ -302,6 +302,47 @@ def focus_tab(port, run=subprocess.run, browsers=BROWSERS):
     return False
 
 
+def close_script(app, ports):
+    """AppleScript that closes every tab showing a page on one of these ports. It prints how many."""
+    tests = " or ".join('u starts with "http://127.0.0.1:%d/" or u starts with "http://localhost:%d/"'
+                        ' or u is "http://127.0.0.1:%d" or u is "http://localhost:%d"' % (p, p, p, p)
+                        for p in ports)
+    return """set n to 0
+tell application "%s"
+  repeat with wi from (count of windows) to 1 by -1
+    set w to window wi
+    repeat with ti from (count of tabs of w) to 1 by -1
+      set u to URL of tab ti of w
+      if %s then
+        close tab ti of w
+        set n to n + 1
+      end if
+    end repeat
+  end repeat
+end tell
+return n
+""" % (app, tests)
+
+
+def close_tabs(ports, run=subprocess.run, browsers=BROWSERS):
+    """Close the tabs showing pages on these ports (rule 37). Returns how many were closed.
+    0 means there were none, or the Mac would not allow the asking."""
+    ports = [p for p in ports if isinstance(p, int)]
+    if sys.platform != "darwin" or not ports:
+        return 0
+    closed = 0
+    for app, _ in browsers:
+        try:
+            if run(["pgrep", "-x", app], capture_output=True, text=True, timeout=5).returncode != 0:
+                continue
+            r = run(["osascript", "-e", close_script(app, ports)], capture_output=True, text=True, timeout=45)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and (r.stdout or "").strip().isdigit():
+            closed += int(r.stdout.strip())
+    return closed
+
+
 def show_page(url, port, focus=focus_tab, open_new=webbrowser.open):
     """Show Trailhead's page: the tab that is already open if there is one, else a new tab (rule 34)."""
     if focus(port):
@@ -519,10 +560,13 @@ class Runner:
         return not port_open(port, 0.2)
 
     def stop_all(self):
-        """Stop every running tool that may be stopped (rule 17)."""
+        """Stop every running tool that may be stopped (rule 17). Returns the ports of those that stopped."""
+        ports = []
         for key in self.order:
             if self.card(key)["state"] == "running":
-                self.stop(key)
+                if self.stop(key)["state"] != "running":
+                    ports.append(self.tools[key]["port"])
+        return ports
 
     def end_ours(self):
         """End only what Trailhead started (rule 19)."""
@@ -538,6 +582,7 @@ RUNNER = None
 OPEN_BROWSER = True
 SETTINGS_PATH = SETTINGS_FILE
 OWN_PORT = DEFAULT_PORT
+TO_CLOSE = []            # ports whose tabs are closed once Trailhead has stopped serving (rule 37)
 BASE_DIR = os.path.dirname(HERE)
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -630,7 +675,7 @@ async function open_(c){
   }catch(e){alert(e.message)}
   busy.delete(c.key);refresh()}
 async function stop(c){
-  if(!confirm("Stop "+c.name+"?\n\nTrailhead cannot see whether it is in the middle of a job. If it is, that job is lost."))return;
+  if(!confirm("Stop "+c.name+"?\n\nIts tab is closed too. Trailhead cannot see whether it is in the middle of a job. If it is, that job is lost."))return;
   busy.add(c.key);draw();
   try{await api("/api/stop",{key:c.key})}catch(e){alert(e.message)}
   busy.delete(c.key);refresh()}
@@ -657,11 +702,12 @@ $("#save").onclick=async()=>{
   catch(e){say(e.message,true)}};
 $("#quit").onclick=async()=>{
   const on=cards.filter(c=>c.kind==="page"&&c.state==="running").map(c=>c.name);
-  const what=on.length?"This stops "+on.join(", ")+" and Trailhead.\n\nTrailhead cannot see whether a tool is in the middle of a job. If one is, that job is lost.":"No tools are running. This stops Trailhead.";
+  const what=on.length?"This stops "+on.join(", ")+" and Trailhead, and closes their tabs.\n\nTrailhead cannot see whether a tool is in the middle of a job. If one is, that job is lost.":"No tools are running. This stops Trailhead and closes this tab.";
   if(!confirm("Quit all?\n\n"+what))return;
   stopped=true;$("#quit").disabled=true;
   await api("/api/quit",{x:1}).catch(()=>{});
   document.body.replaceChildren(el("p",null,"Trailhead has stopped. You can close this tab, or leave it: it comes back when Trailhead starts again. Anki, if open, is left as it is."));document.body.firstChild.id="gone";
+  window.close();   // works when the browser allows it; Trailhead also asks the browser from outside
   setTimeout(()=>setInterval(back,2000),4000)};
 refresh();setInterval(refresh,3000);
 </script></body></html>"""
@@ -720,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}") if n else {}
             if u.path == "/api/quit":
-                RUNNER.stop_all()
+                TO_CLOSE.extend(RUNNER.stop_all() + [OWN_PORT])
                 self._send(200, {"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
@@ -748,7 +794,10 @@ class Handler(BaseHTTPRequestHandler):
                     opened = bool(webbrowser.open(card["url"]))
                 return self._send(200, {"card": card, "opened": opened})
             if u.path == "/api/stop":
-                return self._send(200, {"card": RUNNER.stop(key)})
+                card = RUNNER.stop(key)
+                if card["state"] != "running" and OPEN_BROWSER:
+                    threading.Thread(target=close_tabs, args=([card["port"]],), daemon=True).start()
+                return self._send(200, {"card": card})
             self._send(404, {"error": "Not found"})
         except Exception as e:
             self._send(400, {"error": str(e) or e.__class__.__name__})
@@ -865,6 +914,8 @@ def main():
         pass
     finally:
         RUNNER.end_ours()
+    if TO_CLOSE and OPEN_BROWSER:
+        close_tabs(TO_CLOSE)
     print("\n%s stopped." % APP)
     return 0
 

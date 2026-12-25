@@ -68,7 +68,7 @@ class Tab(unittest.TestCase):
             calls.append(cmd)
             if cmd[0] == "pgrep":
                 return self.R(0 if cmd[2] in running else 1)
-            a = answers[cmd[2].split('"')[1]]
+            a = answers[cmd[2].split('tell application "')[1].split('"')[0]]
             if isinstance(a, Exception):
                 raise a
             return a
@@ -114,6 +114,35 @@ class Tab(unittest.TestCase):
         run, _ = self.runner({"Google Chrome"},
                              {"Google Chrome": subprocess.TimeoutExpired("osascript", 45)})
         self.assertFalse(th.focus_tab(8780, run))
+
+    def test_close_script_text(self):
+        c = th.close_script("Google Chrome", [8780, 8778])
+        self.assertIn('u starts with "http://127.0.0.1:8780/"', c)
+        self.assertIn('u starts with "http://localhost:8778/"', c)
+        self.assertIn('u is "http://localhost:8778"', c)
+        self.assertIn("close tab ti of w", c)
+
+    @unittest.skipUnless(MAC, "needs a Mac")
+    def test_close_script_is_good_applescript(self):
+        # Compiled, never run.
+        with tempfile.TemporaryDirectory() as d:
+            for app, _ in th.BROWSERS:
+                if not os.path.isdir("/Applications/%s.app" % app):
+                    continue
+                r = subprocess.run(["osacompile", "-o", os.path.join(d, "x.scpt"), "-e",
+                                    th.close_script(app, [8780, 8777])], capture_output=True, text=True)
+                self.assertEqual((app, r.returncode, r.stderr), (app, 0, ""))
+
+    @unittest.skipUnless(MAC, "needs a Mac")
+    def test_close_tabs_counts(self):
+        run, calls = self.runner({"Google Chrome", "Safari"},
+                                 {"Google Chrome": self.R(0, "2\n"), "Safari": self.R(0, "1\n")})
+        self.assertEqual(th.close_tabs([8780, 8778], run), 3)
+        run, calls = self.runner({"Google Chrome"}, {"Google Chrome": self.R(1, "")})      # the Mac said no
+        self.assertEqual(th.close_tabs([8780], run), 0)
+        run, calls = self.runner({"Google Chrome"}, {})
+        self.assertEqual(th.close_tabs([], run), 0)
+        self.assertEqual(calls, [])                                   # nothing to close, nobody asked
 
     def test_show_page(self):
         opened = []

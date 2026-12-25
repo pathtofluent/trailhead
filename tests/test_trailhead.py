@@ -363,7 +363,8 @@ class Running(unittest.TestCase):
     def test_stop_all_and_end_ours(self):                 # example 8, rules 17 and 19
         r = self.make({})
         r.start("logbook"); r.start("beeline")
-        r.stop_all()
+        stopped = r.stop_all()
+        self.assertEqual(sorted(stopped), sorted([r.tools["logbook"]["port"], r.tools["beeline"]["port"]]))
         self.assertEqual([c["state"] for c in r.cards()], ["stopped"] * 3)
         r.start("trailblazer")
         r.end_ours()

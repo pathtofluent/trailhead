@@ -46,7 +46,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 **Quitting**
 17. Quit all asks first, naming the tools that are running, then stops the tools Trailhead started and those rule 11 allows, then stops Trailhead.
-18. The page then says Trailhead has stopped and the tab can be closed.
+18. The tab then closes (rules 37 to 39). If it cannot be closed, the page says Trailhead has stopped.
 19. If Trailhead is ended any other way (Ctrl-C, the Mac shutting down), the tools it started are ended with it.
 
 **The Dock icon**
@@ -70,6 +70,11 @@ One page from which every PathToFluent tool is started and opened, so that no to
 35. Rule 34 works in Chrome, Brave, Edge, Chromium and Safari, by asking the browser through the Mac. The Mac asks the owner once whether Trailhead may control the browser. If the answer is no, or the browser is another, a new tab is opened as before.
 36. A tab left open from an earlier run loads itself again within a few seconds of Trailhead starting, so an old tab is never a dead one. The "Trailhead has stopped" page does the same.
 
+**Closing tabs**
+37. Quit all closes Trailhead's own tab and the tabs of the tools it stopped. Stop on a card closes that tool's tabs.
+38. Tabs are closed two ways. The page closes itself where the browser allows. Trailhead also asks the browser from outside, as in rule 35 and under the same permission, which catches the tabs a page cannot close.
+39. If neither way is allowed, the "has stopped" page stays, as before.
+
 **Safety**
 22. Trailhead listens on localhost only, and every request that starts or stops something carries a token made at start-up, as Logbook's do.
 23. Trailhead reads no tool's data and no tool's settings. It only starts, stops and links. (For the add-ons it reads the version and the on/off mark that Anki keeps, and nothing else.)
@@ -90,6 +95,8 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | 13 | Trailhead running, its tab open behind other tabs. Click the Dock icon. | That tab comes forward. No new tab. |
 | 14 | Trailhead running, its tab closed. Click the Dock icon. | A new tab opens with the page. |
 | 15 | Quit all, tab left open on "Trailhead has stopped". Click the Dock icon. | Trailhead starts, that tab comes forward and shows the cards within a few seconds. No new tab. |
+| 16 | Trailhead, Logbook and Beeline each open in a tab. Quit all, confirm. | All three stop and all three tabs close. |
+| 17 | Logbook open in a tab. Stop on its card, confirm. | Logbook stops and its tab closes. Trailhead's tab stays. |
 | 10 | In Settings, Beeline's port is set to Trailblazer's and Save pressed. | "Trailblazer and Beeline cannot both use port 8777." Nothing written. |
 | 11 | Logbook is running. Its port is changed in Settings and Save pressed. | "Logbook is running. Stop it before changing its folder or port." Nothing written. |
 | 12 | A box holding a changed value is emptied and Save pressed. | That value goes back to its default and leaves the settings file. |
@@ -139,6 +146,9 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | The app is signed ad hoc when it is built | Gives the Mac one identity to hang its permissions on. A rebuilt app is a new identity, and the Mac may ask again. |
 | `icon.png` in the repository is the PathToFluent icon | The build needs it, and it is already the public account's picture. |
 | The open tab is found by asking the browser in AppleScript for the tab whose address starts with Trailhead's | A page cannot bring its own tab forward; browsers forbid it. Only the start of each tab's address is compared, and nothing is kept. |
+| Stop closes the tool's tab as well, though the owner named only Quit and Quit all | A stopped tool's tab is a dead page; leaving it is the same annoyance. |
+| Tabs are closed after Trailhead has stopped answering, just before it exits | So that a slow answer from the browser never holds up the stopping of the tools. |
+| With `--no-browser`, Trailhead never asks the browser to find or close a tab | That flag means "leave my browser alone", and it keeps trials out of the owner's Chrome. |
 | Tools' own pages still open in a new tab each time | The owner's remark of 2026-12-25 was about Trailhead's page. The same could be done for them later. |
 | The page redraws only when something has changed | A redraw every three seconds took buttons from under the pointer. |
 
@@ -166,6 +176,8 @@ One page from which every PathToFluent tool is started and opened, so that no to
 - Stage 3, tried on 2026-12-25 with a trial build of the app on a spare port: opened once, Trailhead started with no Terminal window and answered; opened again, still one Trailhead (example 5); Beeline started from it found ffmpeg and listed the external drive; Quit all ended everything.
 - Not tried in stage 3: a click on the real Dock icon; the real app on port 8780; the dialogs, which the tests reach but do not show; what the app does after a restart of the Mac.
 - 0.3.1, tried on 2026-12-25: rule 36 in a browser, both after a restart and from the "has stopped" page. The AppleScript for rule 34 was compiled against Chrome's and Safari's own dictionaries, and the choosing between browsers was tested with stand-ins.
+- 0.4.0, tried on 2026-12-25: a page closing its own tab, with Beeline's new Quit in one Chromium browser. The AppleScript that closes tabs was compiled against Chrome's and Safari's dictionaries and its counting tested with stand-ins.
+- Not tried in 0.4.0: rules 37 and 38 in the owner's Chrome. Examples 16 and 17 are the owner's to try.
 - Not tried in 0.3.1: rule 34 in a real browser. Running it would have meant the Mac asking for control of the owner's Chrome. Examples 13 to 15 are the owner's to try.
 - Not tried: the Open Anki button, in the tests only with a stand-in for the Mac's `open`. Pressing it for real would have opened the owner's own Anki.
 
@@ -181,6 +193,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 13. Log
 
+- 2026-12-25: 0.4.0: Quit all and Stop close the tabs (rules 37 to 39), at the owner's wish.
 - 2026-12-25: 0.3.1: a second click brings the open tab forward instead of opening another (rules 34 to 36), after the owner found a new tab each time.
 - 2026-12-25: stage 3 built, 0.3.0: the Dock app and `--background`. All three stages are done. Next: the owner drags the app to the Dock and uses it.
 - 2026-12-25: 0.2.1: the page is headed "PathToFluent Trailhead", to match the other tools.

@@ -4,11 +4,11 @@ One page from which the other PathToFluent tools are started, so that none of th
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools.
 
-## What it does today (0.3.1)
+## What it does today (0.4.0)
 
 - Shows a card for Trailblazer, Beeline and Logbook, each marked running or stopped, with its version.
 - **Open** starts a tool if it is stopped and brings up its page.
-- **Stop** ends a tool. **Quit all** ends every running tool and Trailhead itself. Both ask first.
+- **Stop** ends a tool. **Quit all** ends every running tool and Trailhead itself. Both ask first, and both close the tabs of what they stop.
 - Notices tools you started yourself, and will stop those too.
 - If a tool fails to start, its card shows what the tool printed.
 - Shows a card for the two Anki add-ons, Waypoint and Checkpoint, with the version installed and an **Open Anki** button.

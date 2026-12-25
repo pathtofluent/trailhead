@@ -1,7 +1,9 @@
 # Changelog
 
 ## Known gaps
-- Bringing the open tab forward has not been tried in a real browser, only compiled and tested with stand-ins.
+- Bringing the open tab forward and closing tabs from outside have not been tried in a real browser, only compiled and tested with stand-ins.
+- Closing tabs from outside needs the same permission to control the browser. Without it, a tab that cannot close itself stays on its "has stopped" page.
+- Stop and Quit all close every tab on a stopped tool's address, including one you opened yourself.
 - It works in Chrome, Brave, Edge, Chromium and Safari. In Firefox or Arc a second click still opens a new tab.
 - The first time, the Mac asks whether Trailhead may control the browser. Say no and a second click opens a new tab, as before; the answer can be changed in System Settings, Privacy & Security, Automation.
 - Each tool's own page still opens in a new tab every time Open is pressed.
@@ -16,7 +18,12 @@
 - If Trailhead is killed outright (`kill -9`, or a crash), the tools it started keep running. Start Trailhead again and it will find them.
 - The page is not built for a phone.
 
-## 0.3.1 - 2026-12-25 (not released)
+## 0.4.0 - 2026-12-25 (not released)
+Changed
+- **Quit all closes the tabs**: Trailhead's own and those of the tools it stopped. **Stop** closes that tool's tabs.
+- 3 more tests, 54 in all.
+
+## 0.3.1 - 2026-12-25
 Changed
 - **One tab.** Clicking the Dock icon, or starting Trailhead, brings forward the tab that already shows the page. A new tab is opened only if there is none.
 - A tab left open from an earlier run, or showing "Trailhead has stopped", loads itself again when Trailhead is next started.
