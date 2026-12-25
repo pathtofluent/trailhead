@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 APP = "PathToFluent Trailhead"   # as the page and Terminal show it
 PING = "Trailhead"             # how one Trailhead knows another; do not change
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 DEFAULT_PORT = 8780
 START_WAIT = 15.0          # seconds a tool is given to answer (rule 8)
 BACKGROUND_WAIT = 10.0     # seconds a background Trailhead is given to answer
@@ -254,6 +254,60 @@ def write_settings(path, settings):
         json.dump(settings, f, indent=2, sort_keys=True)
         f.write("\n")
     os.replace(tmp, path)
+
+
+# Browsers Trailhead can ask to bring a tab forward, and the dialect each speaks.
+BROWSERS = [("Google Chrome", "chrome"), ("Brave Browser", "chrome"), ("Microsoft Edge", "chrome"),
+            ("Chromium", "chrome"), ("Safari", "safari")]
+
+
+def focus_script(app, dialect, port):
+    """AppleScript that brings forward the tab showing Trailhead's page, if the browser has one.
+    It prints "found" or "none". Only the start of each tab's address is looked at."""
+    pick = ("set active tab index of w to i" if dialect == "chrome" else "set current tab of w to t")
+    return """tell application "%s"
+  repeat with w in windows
+    set i to 0
+    repeat with t in tabs of w
+      set i to i + 1
+      set u to URL of t
+      if u starts with "http://127.0.0.1:%d/" or u starts with "http://localhost:%d/" then
+        %s
+        set index of w to 1
+        activate
+        return "found"
+      end if
+    end repeat
+  end repeat
+end tell
+return "none"
+""" % (app, port, port, pick)
+
+
+def focus_tab(port, run=subprocess.run, browsers=BROWSERS):
+    """Bring forward a tab already showing Trailhead's page. True if one was found.
+    False means no such tab, no such browser running, or the Mac would not allow the asking."""
+    if sys.platform != "darwin":
+        return False
+    for app, dialect in browsers:
+        try:
+            if run(["pgrep", "-x", app], capture_output=True, text=True, timeout=5).returncode != 0:
+                continue
+            r = run(["osascript", "-e", focus_script(app, dialect, port)],
+                    capture_output=True, text=True, timeout=45)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and (r.stdout or "").strip() == "found":
+            return True
+    return False
+
+
+def show_page(url, port, focus=focus_tab, open_new=webbrowser.open):
+    """Show Trailhead's page: the tab that is already open if there is one, else a new tab (rule 34)."""
+    if focus(port):
+        return "found"
+    open_new(url)
+    return "opened"
 
 
 def background_command(python, script, argv):
@@ -535,7 +589,14 @@ function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className
 async function api(path,body){
   const o={headers:{"X-Token":T}};
   if(body){o.method="POST";o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
-  const r=await fetch(path,o),j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+  const r=await fetch(path,o),j=await r.json();
+  if(r.status===403)fresh();
+  if(!r.ok)throw new Error(j.error||r.status);return j}
+// A tab left open from an earlier run holds an old key. Load the page again to get the new one,
+// but not more than once in ten seconds.
+function fresh(){const k="trailhead-fresh",now=Date.now();
+  if(now-(+sessionStorage.getItem(k)||0)<10000)return;sessionStorage.setItem(k,now);location.reload()}
+async function back(){try{const r=await fetch("/api/ping");if(r.ok)location.reload()}catch(e){}}
 function draw(){
   const now=JSON.stringify([cards,[...busy]]);if(now===drawn)return;drawn=now;
   const m=$("#cards");m.replaceChildren();
@@ -600,7 +661,8 @@ $("#quit").onclick=async()=>{
   if(!confirm("Quit all?\n\n"+what))return;
   stopped=true;$("#quit").disabled=true;
   await api("/api/quit",{x:1}).catch(()=>{});
-  document.body.replaceChildren(el("p",null,"Trailhead has stopped. You can close this tab. Anki, if open, is left as it is."));document.body.firstChild.id="gone"};
+  document.body.replaceChildren(el("p",null,"Trailhead has stopped. You can close this tab, or leave it: it comes back when Trailhead starts again. Anki, if open, is left as it is."));document.body.firstChild.id="gone";
+  setTimeout(()=>setInterval(back,2000),4000)};
 refresh();setInterval(refresh,3000);
 </script></body></html>"""
 
@@ -771,7 +833,7 @@ def main():
     if already_running(args.port):
         print("%s is already running at %s" % (APP, url))
         if OPEN_BROWSER:
-            webbrowser.open(url)
+            show_page(url, args.port)
         return 0
     if args.background:
         return start_in_background(args.port, sys.argv[1:])
@@ -796,7 +858,7 @@ def main():
     if sys.stdout.isatty():
         print("Leave this window open while you use it. Press Ctrl+C to quit.")
     if OPEN_BROWSER:
-        threading.Timer(0.4, webbrowser.open, args=(url,)).start()
+        threading.Timer(0.4, show_page, args=(url, args.port)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

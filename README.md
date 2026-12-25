@@ -4,7 +4,7 @@ One page from which the other PathToFluent tools are started, so that none of th
 
 Part of the [PathToFluent](https://github.com/pathtofluent) tools.
 
-## What it does today (0.3.0)
+## What it does today (0.3.1)
 
 - Shows a card for Trailblazer, Beeline and Logbook, each marked running or stopped, with its version.
 - **Open** starts a tool if it is stopped and brings up its page.
@@ -44,6 +44,8 @@ python3 trailhead/build_app.py
 ```
 
 This writes `trailhead/dist/PathToFluent Trailhead.app` and shows it in Finder. Drag it to the Dock. A click starts Trailhead without a Terminal window and opens the page; when you are done, press **Quit all** on the page.
+
+If the page is already open in a tab, a click brings that tab forward. The first time, your Mac asks whether Trailhead may control your browser; that is what it is for. This works in Chrome, Brave, Edge, Chromium and Safari.
 
 The app is a pointer, not a copy. If you move the `trailhead` folder or change your Python, run the command again.
 

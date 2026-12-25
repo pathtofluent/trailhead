@@ -55,6 +55,74 @@ class Parts(unittest.TestCase):
         self.assertEqual(th.background_command("py", "/t.py", []), ["py", "/t.py"])
 
 
+class Tab(unittest.TestCase):
+    """Bringing the open tab forward (rule 34). No browser is touched: the Mac's commands are stand-ins."""
+
+    class R:
+        def __init__(self, code=0, out=""):
+            self.returncode, self.stdout, self.stderr = code, out, ""
+
+    def runner(self, running, answers):
+        calls = []
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if cmd[0] == "pgrep":
+                return self.R(0 if cmd[2] in running else 1)
+            a = answers[cmd[2].split('"')[1]]
+            if isinstance(a, Exception):
+                raise a
+            return a
+        return run, calls
+
+    def test_script_text(self):
+        c = th.focus_script("Google Chrome", "chrome", 8780)
+        self.assertIn('tell application "Google Chrome"', c)
+        self.assertIn('starts with "http://127.0.0.1:8780/" or u starts with "http://localhost:8780/"', c)
+        self.assertIn("set active tab index of w to i", c)
+        self.assertIn("set current tab of w to t", th.focus_script("Safari", "safari", 8780))
+
+    @unittest.skipUnless(MAC, "needs a Mac")
+    def test_script_is_good_applescript(self):
+        # Compiled, never run: this checks the words against each browser's own dictionary.
+        with tempfile.TemporaryDirectory() as d:
+            for app, dialect in th.BROWSERS:
+                if not any(os.path.isdir(os.path.join(base, app + ".app"))
+                           for base in ("/Applications", "/System/Applications",
+                                        "/System/Volumes/Preboot/Cryptexes/App/System/Applications")):
+                    continue          # that browser is not on this Mac
+                r = subprocess.run(["osacompile", "-o", os.path.join(d, "x.scpt"), "-e",
+                                    th.focus_script(app, dialect, 8780)], capture_output=True, text=True)
+                self.assertEqual((app, r.returncode, r.stderr), (app, 0, ""))
+
+    @unittest.skipUnless(MAC, "needs a Mac")
+    def test_found_in_second_browser(self):
+        run, calls = self.runner({"Google Chrome", "Safari"},
+                                 {"Google Chrome": self.R(0, "none\n"), "Safari": self.R(0, "found\n")})
+        self.assertTrue(th.focus_tab(8780, run))
+        self.assertEqual([c[0] for c in calls].count("osascript"), 2)
+
+    @unittest.skipUnless(MAC, "needs a Mac")
+    def test_browsers_not_running_are_not_asked(self):
+        run, calls = self.runner(set(), {})
+        self.assertFalse(th.focus_tab(8780, run))
+        self.assertEqual([c[0] for c in calls], ["pgrep"] * len(th.BROWSERS))
+
+    @unittest.skipUnless(MAC, "needs a Mac")
+    def test_refused_or_slow_means_not_found(self):
+        run, _ = self.runner({"Google Chrome"}, {"Google Chrome": self.R(1, "")})       # the Mac said no
+        self.assertFalse(th.focus_tab(8780, run))
+        run, _ = self.runner({"Google Chrome"},
+                             {"Google Chrome": subprocess.TimeoutExpired("osascript", 45)})
+        self.assertFalse(th.focus_tab(8780, run))
+
+    def test_show_page(self):
+        opened = []
+        self.assertEqual(th.show_page("http://x/", 8780, focus=lambda p: True, open_new=opened.append), "found")
+        self.assertEqual(opened, [])
+        self.assertEqual(th.show_page("http://x/", 8780, focus=lambda p: False, open_new=opened.append), "opened")
+        self.assertEqual(opened, ["http://x/"])
+
+
 class Build(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

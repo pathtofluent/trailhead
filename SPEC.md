@@ -65,6 +65,11 @@ One page from which every PathToFluent tool is started and opened, so that no to
 28. An add-on that is installed but switched off in Anki says so on its card.
 29. If Anki's add-ons folder is not found, both add-on cards say where Trailhead looked.
 
+**One tab**
+34. When Trailhead shows its page, at start-up or on a second click, it first looks for a tab already showing it and brings that tab forward. Only if there is none does it open a new one.
+35. Rule 34 works in Chrome, Brave, Edge, Chromium and Safari, by asking the browser through the Mac. The Mac asks the owner once whether Trailhead may control the browser. If the answer is no, or the browser is another, a new tab is opened as before.
+36. A tab left open from an earlier run loads itself again within a few seconds of Trailhead starting, so an old tab is never a dead one. The "Trailhead has stopped" page does the same.
+
 **Safety**
 22. Trailhead listens on localhost only, and every request that starts or stops something carries a token made at start-up, as Logbook's do.
 23. Trailhead reads no tool's data and no tool's settings. It only starts, stops and links. (For the add-ons it reads the version and the on/off mark that Anki keeps, and nothing else.)
@@ -82,6 +87,9 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | 7 | The `beeline` folder has been moved. | Beeline's card says where it looked; no Open button. Other cards unaffected. |
 | 8 | Two tools running. Quit all, confirm. | Both stop, Trailhead stops, the page says so. |
 | 9 | A tool's script fails at once (say, a syntax error). | Within 15 seconds the card says it failed to start and shows the error text. |
+| 13 | Trailhead running, its tab open behind other tabs. Click the Dock icon. | That tab comes forward. No new tab. |
+| 14 | Trailhead running, its tab closed. Click the Dock icon. | A new tab opens with the page. |
+| 15 | Quit all, tab left open on "Trailhead has stopped". Click the Dock icon. | Trailhead starts, that tab comes forward and shows the cards within a few seconds. No new tab. |
 | 10 | In Settings, Beeline's port is set to Trailblazer's and Save pressed. | "Trailblazer and Beeline cannot both use port 8777." Nothing written. |
 | 11 | Logbook is running. Its port is changed in Settings and Save pressed. | "Logbook is running. Stop it before changing its folder or port." Nothing written. |
 | 12 | A box holding a changed value is emptied and Save pressed. | That value goes back to its default and leaves the settings file. |
@@ -130,6 +138,8 @@ One page from which every PathToFluent tool is started and opened, so that no to
 | The background Trailhead is started by Python, not by the shell | A program a shell puts in the background ignores the polite request to stop, and every Stop would wait three seconds. |
 | The app is signed ad hoc when it is built | Gives the Mac one identity to hang its permissions on. A rebuilt app is a new identity, and the Mac may ask again. |
 | `icon.png` in the repository is the PathToFluent icon | The build needs it, and it is already the public account's picture. |
+| The open tab is found by asking the browser in AppleScript for the tab whose address starts with Trailhead's | A page cannot bring its own tab forward; browsers forbid it. Only the start of each tab's address is compared, and nothing is kept. |
+| Tools' own pages still open in a new tab each time | The owner's remark of 2026-12-25 was about Trailhead's page. The same could be done for them later. |
 | The page redraws only when something has changed | A redraw every three seconds took buttons from under the pointer. |
 
 ## 9. Open questions
@@ -155,6 +165,8 @@ One page from which every PathToFluent tool is started and opened, so that no to
 - Stage 2, tried on 2026-12-25 from the page: example 6 against the real add-ons folder, read only (Waypoint 0.8.1 installed, Checkpoint not installed, which is how that folder stands); examples 10 and 11; a port saved to a scratch settings file and a tool then started on it.
 - Stage 3, tried on 2026-12-25 with a trial build of the app on a spare port: opened once, Trailhead started with no Terminal window and answered; opened again, still one Trailhead (example 5); Beeline started from it found ffmpeg and listed the external drive; Quit all ended everything.
 - Not tried in stage 3: a click on the real Dock icon; the real app on port 8780; the dialogs, which the tests reach but do not show; what the app does after a restart of the Mac.
+- 0.3.1, tried on 2026-12-25: rule 36 in a browser, both after a restart and from the "has stopped" page. The AppleScript for rule 34 was compiled against Chrome's and Safari's own dictionaries, and the choosing between browsers was tested with stand-ins.
+- Not tried in 0.3.1: rule 34 in a real browser. Running it would have meant the Mac asking for control of the owner's Chrome. Examples 13 to 15 are the owner's to try.
 - Not tried: the Open Anki button, in the tests only with a stand-in for the Mac's `open`. Pressing it for real would have opened the owner's own Anki.
 
 ## 12. Instructions for Claude
@@ -169,6 +181,7 @@ One page from which every PathToFluent tool is started and opened, so that no to
 
 ## 13. Log
 
+- 2026-12-25: 0.3.1: a second click brings the open tab forward instead of opening another (rules 34 to 36), after the owner found a new tab each time.
 - 2026-12-25: stage 3 built, 0.3.0: the Dock app and `--background`. All three stages are done. Next: the owner drags the app to the Dock and uses it.
 - 2026-12-25: 0.2.1: the page is headed "PathToFluent Trailhead", to match the other tools.
 - 2026-12-25: stage 2 built, 0.2.0: the add-on cards, Open Anki, the Settings panel. Next: stage 3, the Dock app.

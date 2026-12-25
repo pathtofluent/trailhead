@@ -1,7 +1,10 @@
 # Changelog
 
 ## Known gaps
-- The Dock app has been opened by the Mac's `open` command on a trial build, not yet by a click on the real Dock icon.
+- Bringing the open tab forward has not been tried in a real browser, only compiled and tested with stand-ins.
+- It works in Chrome, Brave, Edge, Chromium and Safari. In Firefox or Arc a second click still opens a new tab.
+- The first time, the Mac asks whether Trailhead may control the browser. Say no and a second click opens a new tab, as before; the answer can be changed in System Settings, Privacy & Security, Automation.
+- Each tool's own page still opens in a new tab every time Open is pressed.
 - The app is a pointer to this folder and to the Python that built it. Move either and it must be built again; it says so.
 - The Dock icon shows no dot while Trailhead runs, and its menu has no Quit. Use Quit all on the page.
 - Started from the Dock, Trailhead keeps running after the browser tab is closed, until Quit all or the Mac shuts down.
@@ -13,7 +16,13 @@
 - If Trailhead is killed outright (`kill -9`, or a crash), the tools it started keep running. Start Trailhead again and it will find them.
 - The page is not built for a phone.
 
-## 0.3.0 - 2026-12-25 (not released)
+## 0.3.1 - 2026-12-25 (not released)
+Changed
+- **One tab.** Clicking the Dock icon, or starting Trailhead, brings forward the tab that already shows the page. A new tab is opened only if there is none.
+- A tab left open from an earlier run, or showing "Trailhead has stopped", loads itself again when Trailhead is next started.
+- 6 more tests, 51 in all.
+
+## 0.3.0 - 2026-12-25
 Added
 - **The Dock app.** `python3 build_app.py` writes `dist/PathToFluent Trailhead.app`, with the PathToFluent icon. Drag it to the Dock. A click starts Trailhead with no Terminal window and opens the page; a second click brings the page back.
 - `--background`, which is how the app starts Trailhead. What it prints goes to `~/.pathtofluent/trailhead.log`.
